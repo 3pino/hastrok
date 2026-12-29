@@ -1,0 +1,114 @@
+# The trial build of the first step of the plan: optimized builds under their own app id, to try on real devices.
+# A tag prototype-N publishes a pre-release with the .deb and the APK; a manual run keeps them as artifacts.
+name: Prototype
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["prototype-*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+          shared-key: prototype-linux
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+      - run: npm ci
+        working-directory: app
+      - run: npx tauri build --bundles deb --config src-tauri/tauri.prototype.conf.json
+        working-directory: app
+      - run: cp app/src-tauri/target/release/bundle/deb/*.deb hastrok-prototype_linux-x64.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: hastrok-prototype_linux-x64.deb
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-26.04
+    env:
+      HASTROK_PROTOTYPE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+          shared-key: prototype-android
+      - name: Install the NDK and the SDK packages
+        run: |
+          set +o pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "ndk;29.0.14206865" "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - run: npm ci
+        working-directory: app
+      - name: Restore the prototype's signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PROTOTYPE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PROTOTYPE_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/prototype.jks"
+          {
+            echo "HASTROK_KEYSTORE=$RUNNER_TEMP/prototype.jks"
+            echo "HASTROK_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "HASTROK_KEY_ALIAS=hastrok-prototype"
+          } >> "$GITHUB_ENV"
+      # aarch64 for the devices, x86_64 to try it on an emulator
+      - name: Build the APKs
+        working-directory: app
+        run: |
+          out=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+          npx tauri android build --apk --target aarch64
+          cp "$out" ../hastrok-prototype_android-arm64.apk
+          npx tauri android build --apk --target x86_64
+          cp "$out" ../hastrok-prototype_android-x86_64.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: hastrok-prototype_android-*.apk
+          if-no-files-found: error
+
+  release:
+    needs: [linux, android]
+    if: startsWith(github.ref, 'refs/tags/prototype-')
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      # A pre-release, so that it is never the repository's "latest"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --verify-tag \
+            --title "$TAG" --notes '試作です。普段は使わないでください。' \
+            hastrok-prototype_linux-x64.deb hastrok-prototype_android-arm64.apk

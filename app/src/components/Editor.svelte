@@ -1,0 +1,568 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { STRIDE, hits, pointCount, type Stroke } from '../lib/model';
+  import { pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
+  import { clear, drawSegments, drawStrokes, setView, thumbnail } from '../lib/render';
+  import { sampleStrokes } from '../lib/sample';
+  import { ink, isAndroid, memos, perf } from '../lib/native';
+  import type { WriteEntry } from '../lib/report';
+
+  let {
+    id,
+    initial,
+    openedAt,
+    onback,
+  }: { id: string; initial: Stroke[]; openedAt: number; onback: () => void } = $props();
+
+  const COLORS = [
+    { name: '黒', value: '#202124' },
+    { name: '赤', value: '#d93025' },
+    { name: '青', value: '#1a73e8' },
+  ];
+  const WIDTHS = [
+    { name: '細', value: 1.5 },
+    { name: '中', value: 3 },
+    { name: '太', value: 6 },
+  ];
+  const ERASER_RADIUS = 8;
+  /** How far ahead the next points are guessed, ms. */
+  const AHEAD_MS = 16;
+  const INPUT_NAMES: Record<string, string> = { pen: 'ペン', touch: '指', mouse: 'マウス' };
+
+  let tool = $state<'pen' | 'eraser' | 'move'>('pen');
+  let color = $state(COLORS[0].value);
+  let width = $state(WIDTHS[1].value);
+  let pressure = $state(true);
+  let predict = $state(false);
+  let line = $state<'web' | 'native'>('web');
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+  let status = $state('');
+
+  let area: HTMLDivElement;
+  let base: HTMLCanvasElement;
+  let live: HTMLCanvasElement;
+  let ahead: HTMLCanvasElement;
+
+  // The lines and the view are not reactive: the canvas is drawn by hand
+  // svelte-ignore state_referenced_locally
+  let strokes: Stroke[] = initial;
+  let past: Stroke[][] = [];
+  let future: Stroke[][] = [];
+  let view: View = { scale: 1, x: 0, y: 0 };
+  let dpr = 1;
+  let rect: DOMRect;
+  // svelte-ignore state_referenced_locally
+  let kept = initial.length > 0;
+  let nextId = Date.now();
+
+  type Drag =
+    | { kind: 'draw'; pointer: number; stroke: Stroke; start: number }
+    | { kind: 'erase'; pointer: number; before: Stroke[] }
+    | { kind: 'pan'; pointer: number; last: Point };
+  let drag: Drag | null = null;
+  const touches = new Map<number, Point>();
+  let beforeTouch: View | null = null;
+  /** A pen is on the screen or hovering over it; touches are then the hand holding it. */
+  let penNear = false;
+
+  // ---- measurement ----
+
+  type Stats = Omit<WriteEntry, 'type' | 'line' | 'predict' | 'pressure' | 'memoStrokes'>;
+  const emptyStats = (): Stats => ({
+    inputs: [],
+    pressureMin: 1,
+    pressureMax: 0,
+    strokes: 0,
+    rates: [],
+    handler: [],
+    redraw: [],
+    frames: [],
+  });
+  let stats = emptyStats();
+  /** The settings the collected values belong to. */
+  let measured = { line: 'web' as 'web' | 'native', predict: false, pressure: true };
+  let statsTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastFrame = 0;
+
+  function flushStats() {
+    clearTimeout(statsTimer);
+    if (stats.strokes > 0 || stats.frames.length > 0) {
+      void perf.log({ type: 'write', ...measured, ...stats, memoStrokes: strokes.length });
+      stats = emptyStats();
+    }
+  }
+
+  function flushStatsLater() {
+    clearTimeout(statsTimer);
+    statsTimer = setTimeout(flushStats, 1000);
+  }
+
+  function noteLine(stroke: Stroke, input: string, ms: number) {
+    const points = pointCount(stroke);
+    stats.strokes++;
+    if (!stats.inputs.includes(input)) stats.inputs.push(input);
+    for (let i = 2; i < stroke.points.length; i += STRIDE) {
+      const p = Math.round(stroke.points[i] * 100) / 100;
+      stats.pressureMin = Math.min(stats.pressureMin, p);
+      stats.pressureMax = Math.max(stats.pressureMax, p);
+    }
+    const rate = ms > 100 ? Math.round((points * 1000) / ms) : 0;
+    if (rate) stats.rates.push(rate);
+    const last = stroke.points[stroke.points.length - 2];
+    status = `入力: ${input}　筆圧: ${last.toFixed(2)}${rate ? `　受信: ${rate} 回/秒` : ''}　線: ${strokes.length} 本`;
+    flushStatsLater();
+  }
+
+  // ---- drawing ----
+
+  const context = (canvas: HTMLCanvasElement) => canvas.getContext('2d')!;
+
+  function visible() {
+    const a = toWorld(view, { x: 0, y: 0 });
+    const b = toWorld(view, { x: base.width / dpr, y: base.height / dpr });
+    return { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y };
+  }
+
+  function redraw() {
+    const start = performance.now();
+    const ctx = context(base);
+    clear(ctx);
+    setView(ctx, view, dpr);
+    drawStrokes(ctx, strokes, visible());
+    stats.redraw.push(performance.now() - start);
+  }
+
+  let frame = 0;
+  function redrawSoon() {
+    if (frame) return;
+    frame = requestAnimationFrame((time) => {
+      frame = 0;
+      // The time between two frames of one movement, not the pause between two movements
+      if (time - lastFrame < 200) stats.frames.push(time - lastFrame);
+      lastFrame = time;
+      redraw();
+    });
+  }
+
+  function resize() {
+    rect = area.getBoundingClientRect();
+    dpr = window.devicePixelRatio;
+    for (const canvas of [base, live, ahead]) {
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+    }
+    redraw();
+    configureInk();
+  }
+
+  // ---- changes, undo and saving ----
+
+  function changed() {
+    canUndo = past.length > 0;
+    canRedo = future.length > 0;
+    pictureStale = true;
+    save();
+  }
+
+  function add(added: Stroke[]) {
+    past.push(strokes);
+    future = [];
+    strokes = [...strokes, ...added];
+    const ctx = context(base);
+    setView(ctx, view, dpr);
+    drawStrokes(ctx, added, visible());
+    changed();
+  }
+
+  function undo() {
+    const previous = past.pop();
+    if (!previous) return;
+    future.push(strokes);
+    strokes = previous;
+    redraw();
+    changed();
+  }
+
+  function redo() {
+    const next = future.pop();
+    if (!next) return;
+    past.push(strokes);
+    strokes = next;
+    redraw();
+    changed();
+  }
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let unsaved = false;
+  let pictureStale = false;
+  function save() {
+    unsaved = true;
+    clearTimeout(saveTimer);
+    // Not while the next line is being written: the whole memo is written here, which takes time when it is large
+    saveTimer = setTimeout(() => void write(null), 500);
+  }
+
+  async function write(thumb: string | null) {
+    clearTimeout(saveTimer);
+    unsaved = false;
+    // A blank page that was never written on is not kept
+    if (strokes.length === 0 && !kept) return;
+    kept = true;
+    if (thumb) pictureStale = false;
+    await memos.save(id, JSON.stringify({ strokes }), thumb);
+  }
+
+  async function back() {
+    flushStats();
+    if (isAndroid) await ink.configure({ ...inkConfig(), enabled: false });
+    await write(pictureStale ? thumbnail(strokes) : null);
+    onback();
+  }
+
+  // ---- the Android front-buffer pen ----
+
+  function inkConfig() {
+    return {
+      enabled: line === 'native' && tool === 'pen',
+      color,
+      size: width * view.scale * dpr,
+      pressure,
+      left: rect.left * dpr,
+      top: rect.top * dpr,
+      right: rect.right * dpr,
+      bottom: rect.bottom * dpr,
+    };
+  }
+
+  function configureInk() {
+    if (isAndroid && rect) void ink.configure(inkConfig());
+  }
+
+  /** A line the native pen finished: x, y (px of the web view), pressure, ms for each point. */
+  function nativeStroke(done: { token: number; points: number[] }) {
+    const stroke: Stroke = { id: nextId++, color, width, pressure, points: [] };
+    for (let i = 0; i < done.points.length; i += STRIDE) {
+      const at = toWorld(view, { x: done.points[i] / dpr - rect.left, y: done.points[i + 1] / dpr - rect.top });
+      stroke.points.push(at.x, at.y, done.points[i + 2], done.points[i + 3]);
+    }
+    add([stroke]);
+    noteLine(stroke, 'ペン', done.points[done.points.length - 1]);
+    // Take the native line away only after this one is on the screen
+    requestAnimationFrame(() => requestAnimationFrame(() => void ink.remove(done.token)));
+  }
+
+  // ---- input ----
+
+  const position = (e: MouseEvent): Point => ({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+
+  function addPoint(stroke: Stroke, e: PointerEvent, start: number) {
+    const at = toWorld(view, position(e));
+    stroke.points.push(at.x, at.y, e.pressure, Math.max(0, e.timeStamp - start));
+  }
+
+  function erase(at: Point) {
+    const world = toWorld(view, at);
+    const rest = strokes.filter((s) => !hits(s, world.x, world.y, ERASER_RADIUS / view.scale));
+    if (rest.length !== strokes.length) {
+      strokes = rest;
+      redrawSoon();
+    }
+  }
+
+  /** Draw where the line will probably be by the time it is on the screen. */
+  function drawAhead(stroke: Stroke, e: PointerEvent) {
+    const ctx = context(ahead);
+    clear(ctx);
+    const p = stroke.points;
+    const n = p.length;
+    if (n < STRIDE * 3) return;
+    const points = p.slice(n - STRIDE);
+    const predicted = e.getPredictedEvents?.() ?? [];
+    if (predicted.length > 0) {
+      for (const next of predicted) {
+        const at = toWorld(view, position(next));
+        points.push(at.x, at.y, e.pressure, 0);
+      }
+    } else {
+      const from = n - STRIDE * 3;
+      const ms = p[n - 1] - p[from + 3];
+      if (ms <= 0) return;
+      const k = AHEAD_MS / ms;
+      points.push(p[n - 4] + (p[n - 4] - p[from]) * k, p[n - 3] + (p[n - 3] - p[from + 1]) * k, p[n - 2], 0);
+    }
+    setView(ctx, view, dpr);
+    drawSegments(ctx, { ...stroke, points }, 1);
+  }
+
+  function down(e: PointerEvent) {
+    rect = area.getBoundingClientRect();
+    const at = position(e);
+    if (e.pointerType === 'touch') {
+      if (penNear || drag) return;
+      if (touches.size === 0) beforeTouch = view;
+      touches.set(e.pointerId, at);
+      area.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (e.pointerType === 'pen') penNear = true;
+    if (touches.size > 0) {
+      // The hand landed before the pen: put the page back
+      touches.clear();
+      if (beforeTouch) view = beforeTouch;
+      redraw();
+    }
+    if (drag) return;
+    e.preventDefault();
+    clearTimeout(saveTimer);
+    area.setPointerCapture(e.pointerId);
+    const eraserEnd = e.pointerType === 'pen' && (e.buttons & (2 | 32)) !== 0;
+    if (e.button === 1 || tool === 'move') {
+      drag = { kind: 'pan', pointer: e.pointerId, last: at };
+    } else if (tool === 'eraser' || eraserEnd) {
+      drag = { kind: 'erase', pointer: e.pointerId, before: strokes };
+      erase(at);
+    } else if (e.button === 0) {
+      const stroke: Stroke = { id: nextId++, color, width, pressure, points: [] };
+      addPoint(stroke, e, e.timeStamp);
+      drag = { kind: 'draw', pointer: e.pointerId, stroke, start: e.timeStamp };
+      const ctx = context(live);
+      setView(ctx, view, dpr);
+      drawSegments(ctx, stroke, 0);
+    }
+  }
+
+  function move(e: PointerEvent) {
+    if (e.pointerType === 'pen') penNear = true;
+    const touch = touches.get(e.pointerId);
+    if (touch) {
+      const at = position(e);
+      const other = [...touches].find(([pointer]) => pointer !== e.pointerId)?.[1];
+      view = other
+        ? pinch(view, [touch, other], [at, other])
+        : { ...view, x: view.x + at.x - touch.x, y: view.y + at.y - touch.y };
+      touches.set(e.pointerId, at);
+      redrawSoon();
+      return;
+    }
+    if (!drag || drag.pointer !== e.pointerId) return;
+    const start = performance.now();
+    const coalesced = e.getCoalescedEvents?.() ?? [];
+    const events = coalesced.length > 0 ? coalesced : [e];
+    if (drag.kind === 'draw') {
+      const from = pointCount(drag.stroke);
+      for (const each of events) addPoint(drag.stroke, each, drag.start);
+      const ctx = context(live);
+      setView(ctx, view, dpr);
+      drawSegments(ctx, drag.stroke, from);
+      if (predict) drawAhead(drag.stroke, e);
+      stats.handler.push(performance.now() - start);
+    } else if (drag.kind === 'erase') {
+      for (const each of events) erase(position(each));
+    } else {
+      const at = position(e);
+      view = { ...view, x: view.x + at.x - drag.last.x, y: view.y + at.y - drag.last.y };
+      drag.last = at;
+      redrawSoon();
+    }
+  }
+
+  function up(e: PointerEvent) {
+    if (touches.delete(e.pointerId)) {
+      if (touches.size === 0) flushStatsLater();
+      return;
+    }
+    if (!drag || drag.pointer !== e.pointerId) return;
+    const done = drag;
+    drag = null;
+    if (done.kind === 'draw') {
+      add([done.stroke]);
+      clear(context(live));
+      clear(context(ahead));
+      noteLine(done.stroke, INPUT_NAMES[e.pointerType] ?? e.pointerType, e.timeStamp - done.start);
+    } else if (done.kind === 'erase') {
+      if (done.before !== strokes) {
+        past.push(done.before);
+        future = [];
+        changed();
+      }
+    } else {
+      configureInk();
+      flushStatsLater();
+    }
+    if (unsaved) save();
+  }
+
+  function cancel(e: PointerEvent) {
+    if (touches.delete(e.pointerId)) return;
+    if (drag?.pointer !== e.pointerId) return;
+    drag = null;
+    clear(context(live));
+    clear(context(ahead));
+    if (unsaved) save();
+  }
+
+  function leave(e: PointerEvent) {
+    if (e.pointerType === 'pen' && !drag) penNear = false;
+  }
+
+  function wheel(e: WheelEvent) {
+    e.preventDefault();
+    if (e.ctrlKey) view = zoomAt(view, position(e), Math.exp(-e.deltaY * 0.002));
+    else if (e.shiftKey) view = { ...view, x: view.x - e.deltaY };
+    else view = { ...view, x: view.x - e.deltaX, y: view.y - e.deltaY };
+    redrawSoon();
+    configureInk();
+    flushStatsLater();
+  }
+
+  function keys(e: KeyboardEvent) {
+    if (!e.ctrlKey) return;
+    if (e.key === 'z' && !e.shiftKey) undo();
+    else if (e.key === 'y' || (e.key === 'Z' && e.shiftKey)) redo();
+    else return;
+    e.preventDefault();
+  }
+
+  function load() {
+    const top = toWorld(view, { x: 40, y: 40 });
+    add(sampleStrokes(3000, strokes.length + 1, top.x, top.y));
+    status = `線: ${strokes.length} 本`;
+  }
+
+  $effect(() => {
+    const next = { line, predict, pressure };
+    flushStats();
+    measured = next;
+  });
+
+  $effect(() => {
+    void [line, tool, color, width, pressure];
+    configureInk();
+  });
+
+  onMount(() => {
+    // Fires once right away, which sizes the canvases and draws the memo
+    const observer = new ResizeObserver(resize);
+    observer.observe(area);
+    rect = area.getBoundingClientRect();
+    area.addEventListener('wheel', wheel, { passive: false });
+    const hidden = () => {
+      if (document.visibilityState !== 'hidden') return;
+      flushStats();
+      if (unsaved) void write(null);
+    };
+    document.addEventListener('visibilitychange', hidden);
+    const global = window as unknown as { __hastrokInk?: typeof nativeStroke };
+    global.__hastrokInk = nativeStroke;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        void perf.log({ type: 'open', readyMs: Math.round(performance.now() - openedAt), strokes: strokes.length });
+      }),
+    );
+    return () => {
+      observer.disconnect();
+      area.removeEventListener('wheel', wheel);
+      document.removeEventListener('visibilitychange', hidden);
+      delete global.__hastrokInk;
+      if (isAndroid) void ink.configure({ ...inkConfig(), enabled: false });
+      // Closed with the back button, without back()
+      if (pictureStale) void write(thumbnail(strokes));
+    };
+  });
+</script>
+
+<svelte:window onkeydown={keys} />
+
+<div class="screen">
+  <div class="bar">
+    <button class="btn" onclick={back}>一覧</button>
+    <div class="group">
+      <button class={['btn', { primary: tool === 'pen' }]} onclick={() => (tool = 'pen')}>ペン</button>
+      <button class={['btn', { primary: tool === 'eraser' }]} onclick={() => (tool = 'eraser')}>消しゴム</button> <!-- check-typos:ignore (the eraser) -->
+      <button class={['btn', { primary: tool === 'move' }]} onclick={() => (tool = 'move')}>移動</button>
+    </div>
+    <div class="group">
+      {#each COLORS as c (c.value)}
+        <button class={['btn', 'swatch', { chosen: color === c.value }]} title={c.name} aria-label={c.name} onclick={() => (color = c.value)}>
+          <span style:background={c.value}></span>
+        </button>
+      {/each}
+    </div>
+    <div class="group">
+      {#each WIDTHS as w (w.value)}
+        <button class={['btn', { primary: width === w.value }]} onclick={() => (width = w.value)}>{w.name}</button>
+      {/each}
+    </div>
+    <div class="group">
+      <button class="btn" disabled={!canUndo} onclick={undo}>元に戻す</button>
+      <button class="btn" disabled={!canRedo} onclick={redo}>やり直し</button>
+    </div>
+    <span class="spacer"></span>
+    {#if isAndroid}
+      <div class="group">
+        <button class={['btn', { primary: line === 'web' }]} onclick={() => (line = 'web')}>画面の線</button>
+        <button class={['btn', { primary: line === 'native' }]} onclick={() => (line = 'native')}>ネイティブの線</button>
+      </div>
+    {/if}
+    <button class={['btn', { primary: pressure }]} aria-pressed={pressure} onclick={() => (pressure = !pressure)}>筆圧</button>
+    {#if line === 'web'}
+      <button class={['btn', { primary: predict }]} aria-pressed={predict} onclick={() => (predict = !predict)}>先読み</button>
+    {/if}
+    <button class="btn" onclick={load}>線を 3000 本追加</button>
+  </div>
+  <div
+    class="paper"
+    bind:this={area}
+    onpointerdown={down}
+    onpointermove={move}
+    onpointerup={up}
+    onpointercancel={cancel}
+    onpointerleave={leave}
+    role="application"
+    aria-label="手書き"
+  >
+    <canvas bind:this={base}></canvas>
+    <canvas bind:this={live}></canvas>
+    <canvas bind:this={ahead}></canvas>
+  </div>
+  <div class="status">{status}</div>
+</div>
+
+<style>
+  .paper {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: var(--paper);
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .swatch span {
+    display: block;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--radius-pill);
+  }
+
+  .swatch.chosen {
+    outline: 2px solid var(--accent);
+  }
+
+  .status {
+    min-height: 1.5em;
+    padding: var(--space-1) var(--space-4);
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+    border-top: 1px solid var(--border);
+  }
+</style>

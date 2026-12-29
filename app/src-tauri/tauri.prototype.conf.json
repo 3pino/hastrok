@@ -1,0 +1,14 @@
+{
+  "productName": "hastrok-prototype",
+  "identifier": "dev.hastrok.prototype",
+  "app": {
+    "windows": [
+      {
+        "title": "Hastrok 試作",
+        "width": 1280,
+        "height": 900,
+        "maximized": true
+      }
+    ]
+  }
+}
