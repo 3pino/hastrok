@@ -1,0 +1,44 @@
+@import '@3pino/design-system';
+@import '@3pino/design-system/no-select.css';
+
+/* Same value as --hue of `npm run icons` (package.json) */
+:root {
+  --hue: 290;
+  /* The paper and the ink are content, so they stay the same in the dark theme */
+  --paper: #ffffff;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.bar .spacer {
+  flex: 1;
+}
+
+.group {
+  display: flex;
+  gap: var(--space-1);
+}

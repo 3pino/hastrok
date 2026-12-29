@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "The native pen and the Android settings on Android",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["ink:default", "shizuku:default"]
+}

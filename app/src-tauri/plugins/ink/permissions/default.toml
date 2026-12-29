@@ -1,0 +1,5 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Allows the native pen and the start time"
+permissions = ["allow-configure", "allow-remove", "allow-started"]
