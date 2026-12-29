@@ -22,7 +22,7 @@
   /** Memos to fill the list with on the first run, so that opening it costs what a used list would. */
   async function makeSamples() {
     for (let n = 1; n <= 40; n++) {
-      const strokes = sampleStrokes(60, n);
+      const strokes = sampleStrokes(60, n, 40, 40, 10);
       await memos.save(`sample-${String(n).padStart(2, '0')}`, JSON.stringify({ strokes }), thumbnail(strokes));
     }
   }
@@ -138,6 +138,8 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     align-content: start;
+    /* The cards clip their picture, so without this their rows are squeezed into the height of the list */
+    grid-auto-rows: max-content;
     gap: var(--space-6);
     padding: var(--space-6);
   }

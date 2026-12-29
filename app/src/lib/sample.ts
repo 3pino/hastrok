@@ -13,9 +13,8 @@ function random(seed: number): () => number {
 }
 
 /** Lines that look like rows of handwriting, `count` of them, starting at (left, top). */
-export function sampleStrokes(count: number, seed: number, left = 40, top = 40): Stroke[] {
+export function sampleStrokes(count: number, seed: number, left = 40, top = 40, perRow = 40): Stroke[] {
   const next = random(seed);
-  const perRow = 40;
   const strokes: Stroke[] = [];
   for (let n = 0; n < count; n++) {
     const x0 = left + (n % perRow) * 30 + next() * 6;
