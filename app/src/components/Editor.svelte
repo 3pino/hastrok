@@ -12,7 +12,15 @@
     initial,
     openedAt,
     onback,
-  }: { id: string; initial: Stroke[]; openedAt: number; onback: () => void } = $props();
+    onclosed,
+  }: {
+    id: string;
+    initial: Stroke[];
+    openedAt: number;
+    /** Ask to go back to the list, which ends in `close()`. */
+    onback: () => void;
+    onclosed: () => void;
+  } = $props();
 
   const COLORS = [
     { name: '黒', value: '#202124' },
@@ -213,11 +221,15 @@
     await memos.save(id, JSON.stringify({ strokes }), thumb);
   }
 
-  async function back() {
+  let closing = false;
+  /** Save, with the picture for the list, and then leave. */
+  export async function close() {
+    if (closing) return;
+    closing = true;
     flushStats();
     if (isAndroid) await ink.configure({ ...inkConfig(), enabled: false });
     await write(pictureStale ? thumbnail(strokes) : null);
-    onback();
+    onclosed();
   }
 
   // ---- the Android front-buffer pen ----
@@ -369,7 +381,10 @@
 
   function up(e: PointerEvent) {
     if (touches.delete(e.pointerId)) {
-      if (touches.size === 0) flushStatsLater();
+      if (touches.size === 0) {
+        configureInk();
+        flushStatsLater();
+      }
       return;
     }
     if (!drag || drag.pointer !== e.pointerId) return;
@@ -394,7 +409,13 @@
   }
 
   function cancel(e: PointerEvent) {
-    if (touches.delete(e.pointerId)) return;
+    if (touches.delete(e.pointerId)) {
+      // Taken away (the native pen landed, or the system saw a palm): put the page back
+      if (beforeTouch) view = beforeTouch;
+      redraw();
+      configureInk();
+      return;
+    }
     if (drag?.pointer !== e.pointerId) return;
     drag = null;
     clear(context(live));
@@ -450,7 +471,8 @@
     const hidden = () => {
       if (document.visibilityState !== 'hidden') return;
       flushStats();
-      if (unsaved) void write(null);
+      // With the picture for the list: the app may be closed from here without coming back to the memo
+      if (unsaved || pictureStale) void write(pictureStale ? thumbnail(strokes) : null);
     };
     document.addEventListener('visibilitychange', hidden);
     const global = window as unknown as { __hastrokInk?: typeof nativeStroke };
@@ -465,9 +487,6 @@
       area.removeEventListener('wheel', wheel);
       document.removeEventListener('visibilitychange', hidden);
       delete global.__hastrokInk;
-      if (isAndroid) void ink.configure({ ...inkConfig(), enabled: false });
-      // Closed with the back button, without back()
-      if (pictureStale) void write(thumbnail(strokes));
     };
   });
 </script>
@@ -476,7 +495,7 @@
 
 <div class="screen">
   <div class="bar">
-    <button class="btn" onclick={back}>一覧</button>
+    <button class="btn" onclick={onback}>一覧</button>
     <div class="group">
       <button class={['btn', { primary: tool === 'pen' }]} onclick={() => (tool = 'pen')}>ペン</button>
       <button class={['btn', { primary: tool === 'eraser' }]} onclick={() => (tool = 'eraser')}>消しゴム</button> <!-- check-typos:ignore (the eraser) -->

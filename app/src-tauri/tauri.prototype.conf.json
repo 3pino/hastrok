@@ -1,5 +1,6 @@
 {
   "productName": "hastrok-prototype",
+  "mainBinaryName": "hastrok-prototype",
   "identifier": "dev.hastrok.prototype",
   "app": {
     "windows": [

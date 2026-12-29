@@ -69,6 +69,7 @@ class InkPlugin(private val activity: Activity) : Plugin(activity), InProgressSt
     override fun load(webView: WebView) {
         super.load(webView)
         this.webView = webView
+        webView.setOnTouchListener { v, event -> touch(v, event) }
     }
 
     /** How long ago this app's process started. */
@@ -131,7 +132,6 @@ class InkPlugin(private val activity: Activity) : Plugin(activity), InProgressSt
         view.eagerInit()
         ink = view
         predictor = MotionEventPredictor.newInstance(web)
-        web.setOnTouchListener { v, event -> touch(v, event) }
     }
 
     private fun wants(e: MotionEvent, index: Int): Boolean {
@@ -152,8 +152,11 @@ class InkPlugin(private val activity: Activity) : Plugin(activity), InProgressSt
     }
 
     private fun touch(view: View, e: MotionEvent): Boolean {
-        val ink = ink ?: return false
         val index = e.actionIndex
+        val down = e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        // Each sample of the pen as it arrives: otherwise the web view hands the page one point per frame
+        if (down && e.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS) view.requestUnbufferedDispatch(e)
+        val ink = ink ?: return false
         return when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val brush = brush
@@ -165,8 +168,6 @@ class InkPlugin(private val activity: Activity) : Plugin(activity), InProgressSt
                     view.onTouchEvent(cancel)
                     cancel.recycle()
                 }
-                // Each event as it arrives, not one batch per frame
-                view.requestUnbufferedDispatch(e)
                 predictor?.record(e)
                 pointer = e.getPointerId(index)
                 stroke = ink.startStroke(e, pointer, brush)
@@ -194,7 +195,9 @@ class InkPlugin(private val activity: Activity) : Plugin(activity), InProgressSt
                 val mine = swallow
                 val id = stroke
                 if (id != null && e.getPointerId(index) == pointer) {
-                    append(e.getX(index), e.getY(index), e.getPressure(index), e.eventTime)
+                    // The lift itself often reports no pressure: keep the last one
+                    val lifted = e.getPressure(index)
+                    append(e.getX(index), e.getY(index), if (lifted > 0f) lifted else points[points.size - 2], e.eventTime)
                     ink.finishStroke(e, pointer, id)
                     val token = nextToken++
                     tokens[token] = id
