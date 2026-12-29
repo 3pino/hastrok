@@ -471,7 +471,8 @@
     const hidden = () => {
       if (document.visibilityState !== 'hidden') return;
       flushStats();
-      if (unsaved) void write(null);
+      // With the picture for the list: the app may be closed from here without coming back to the memo
+      if (unsaved || pictureStale) void write(pictureStale ? thumbnail(strokes) : null);
     };
     document.addEventListener('visibilitychange', hidden);
     const global = window as unknown as { __hastrokInk?: typeof nativeStroke };
