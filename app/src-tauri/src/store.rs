@@ -1,8 +1,10 @@
 //! The memos of the prototype, kept in the app's own data directory (not in a vault).
-//! `<id>.json` holds the lines, `<id>.thumb` the picture for the list.
+//! `<id>.json` holds the lines as last saved whole, `<id>.log` the changes since (one in each line), so that
+//! saving a line does not write the whole memo. `<id>.thumb` is the picture for the list.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -53,10 +55,13 @@ fn list(dir: &Path) -> io::Result<Vec<MemoInfo>> {
         let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let updated = fs::metadata(&path)?
-            .modified()?
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
+        let changed = |path: &Path| -> io::Result<u64> {
+            let time = fs::metadata(path)?.modified()?;
+            Ok(time
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64))
+        };
+        let updated = changed(&path)?.max(changed(&path.with_extension("log")).unwrap_or(0));
         memos.push(MemoInfo {
             id: id.to_owned(),
             thumb: fs::read_to_string(path.with_extension("thumb")).ok(),
@@ -72,10 +77,29 @@ pub fn memos_list(app: AppHandle) -> Result<Vec<MemoInfo>, String> {
     list(&dir(&app)?).map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+pub struct MemoData {
+    base: String,
+    log: String,
+}
+
 #[tauri::command(async)]
-pub fn memo_load(app: AppHandle, id: String) -> Result<String, String> {
+pub fn memo_load(app: AppHandle, id: String) -> Result<MemoData, String> {
     check_id(&id)?;
-    fs::read_to_string(dir(&app)?.join(format!("{id}.json"))).map_err(|e| e.to_string())
+    let path = dir(&app)?.join(format!("{id}.json"));
+    Ok(MemoData {
+        base: fs::read_to_string(&path).map_err(|e| e.to_string())?,
+        log: fs::read_to_string(path.with_extension("log")).unwrap_or_default(),
+    })
+}
+
+/// Put `changes` at the end of the log. Each starts on a new line, so that one cut off does not spoil the next.
+fn append(path: &Path, changes: &str) -> io::Result<()> {
+    let mut log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    log.write_all(format!("\n{changes}").as_bytes())
 }
 
 #[tauri::command(async)]
@@ -88,6 +112,30 @@ pub fn memo_save(
     check_id(&id)?;
     let dir = dir(&app)?;
     replace(&dir.join(format!("{id}.json")), &data).map_err(|e| e.to_string())?;
+    // The whole memo holds what the log had; if the app ends before this, the log is applied to it again,
+    // which changes nothing
+    match fs::remove_file(dir.join(format!("{id}.log"))) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    if let Some(thumb) = thumb {
+        replace(&dir.join(format!("{id}.thumb")), &thumb).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn memo_append(
+    app: AppHandle,
+    id: String,
+    changes: Option<String>,
+    thumb: Option<String>,
+) -> Result<(), String> {
+    check_id(&id)?;
+    let dir = dir(&app)?;
+    if let Some(changes) = changes {
+        append(&dir.join(format!("{id}.log")), &changes).map_err(|e| e.to_string())?;
+    }
     if let Some(thumb) = thumb {
         replace(&dir.join(format!("{id}.thumb")), &thumb).map_err(|e| e.to_string())?;
     }
@@ -113,6 +161,9 @@ mod tests {
         replace(&dir.join("a.json"), "{}").unwrap();
         replace(&dir.join("a.thumb"), "data:image/png;base64,").unwrap();
         replace(&dir.join("b.json"), "{}").unwrap();
+        append(&dir.join("b.log"), "{}").unwrap();
+        append(&dir.join("b.log"), "{}").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("b.log")).unwrap(), "\n{}\n{}");
         let memos = list(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(memos.len(), 2);

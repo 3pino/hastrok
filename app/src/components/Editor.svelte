@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import { STRIDE, hits, pointCount, widthAt, type Stroke } from '../lib/model';
   import { pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
-  import { clear, drawSegments, drawStrokes, setView, thumbnail } from '../lib/render';
+  import { clear, drawSegments, setView, thumbnail } from '../lib/render';
+  import { LinePicture, type Camera } from '../lib/picture';
   import { sampleStrokes } from '../lib/sample';
   import { ink, isAndroid, isWindows, memos, perf } from '../lib/native';
   import type { WriteEntry } from '../lib/report';
@@ -59,8 +60,12 @@
   // The lines and the view are not reactive: the canvas is drawn by hand
   // svelte-ignore state_referenced_locally
   let strokes: Stroke[] = initial;
-  let past: Stroke[][] = [];
-  let future: Stroke[][] = [];
+  /** Lines added and removed at one time. `strokes` stays in the order the lines were written, that of their ids. */
+  type Change = { add: Stroke[]; remove: Stroke[] };
+  let past: Change[] = [];
+  let future: Change[] = [];
+  // svelte-ignore state_referenced_locally
+  const picture = new LinePicture(initial);
   let view: View = { scale: 1, x: 0, y: 0 };
   let dpr = 1;
   let rect: DOMRect;
@@ -70,7 +75,7 @@
 
   type Drag =
     | { kind: 'draw'; pointer: number; stroke: Stroke; start: number }
-    | { kind: 'erase'; pointer: number; before: Stroke[] }
+    | { kind: 'erase'; pointer: number; removed: Stroke[] }
     | { kind: 'pan'; pointer: number; last: Point };
   let drag: Drag | null = null;
   const touches = new Map<number, Point>();
@@ -90,12 +95,12 @@
     handler: [],
     redraw: [],
     frames: [],
+    sharp: [],
   });
   let stats = emptyStats();
   /** The settings the collected values belong to. */
   let measured = { line: 'web' as 'web' | 'native', predict: false, pressure: true };
   let statsTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastFrame = 0;
 
   function flushStats() {
     clearTimeout(statsTimer);
@@ -130,31 +135,50 @@
 
   const context = (canvas: HTMLCanvasElement) => canvas.getContext('2d')!;
 
-  function visible() {
-    const a = toWorld(view, { x: 0, y: 0 });
-    const b = toWorld(view, { x: base.width / dpr, y: base.height / dpr });
-    return { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y };
-  }
-
-  function redraw() {
-    const start = performance.now();
-    const ctx = context(base);
-    clear(ctx);
-    setView(ctx, view, dpr);
-    drawStrokes(ctx, strokes, visible());
-    stats.redraw.push(performance.now() - start);
-  }
+  const camera = (): Camera => ({ scale: view.scale * dpr, x: Math.round(view.x * dpr), y: Math.round(view.y * dpr) });
+  const compose = () => picture.compose(context(base), camera());
 
   let frame = 0;
+  let lastTick = 0;
+  /** The time of one frame of the display, as the shortest seen, ms. */
+  let displayMs = 1000 / 60;
+  /** Parts of the picture were drawn in the last frame, so this one's time tells whether that was too much. */
+  let worked = false;
+  let moved = false;
+  /** When the view last changed, until the picture is sharp again. */
+  let movedAt = 0;
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(tick);
+  }
+
+  function tick(time: number) {
+    frame = 0;
+    const interval = time - lastTick;
+    lastTick = time;
+    // The time between two frames of one movement, not the pause between two movements
+    if (moved && interval < 200) stats.frames.push(interval);
+    if (worked) picture.tune(interval, displayMs);
+    if (interval > 4) displayMs = Math.min(displayMs, interval);
+    moved = false;
+    const start = performance.now();
+    // Not while a line is being written: drawing the picture would delay it
+    const writing = drag?.kind === 'draw';
+    worked = !writing && picture.work(camera(), base);
+    compose();
+    stats.redraw.push(performance.now() - start);
+    if (worked) schedule();
+    else if (movedAt && !writing) {
+      stats.sharp.push(performance.now() - movedAt);
+      movedAt = 0;
+    }
+  }
+
+  /** The view changed: show it in the next frame. */
   function redrawSoon() {
-    if (frame) return;
-    frame = requestAnimationFrame((time) => {
-      frame = 0;
-      // The time between two frames of one movement, not the pause between two movements
-      if (time - lastFrame < 200) stats.frames.push(time - lastFrame);
-      lastFrame = time;
-      redraw();
-    });
+    moved = true;
+    movedAt = performance.now();
+    schedule();
   }
 
   function resize() {
@@ -164,65 +188,102 @@
       canvas.width = Math.round(rect.width * dpr);
       canvas.height = Math.round(rect.height * dpr);
     }
-    redraw();
+    // Draw at once what fits in a frame, so that a small memo appears whole
+    picture.work(camera(), base);
+    compose();
+    schedule();
     configureInk();
   }
 
   // ---- changes, undo and saving ----
 
-  function changed() {
-    canUndo = past.length > 0;
-    canRedo = future.length > 0;
-    pictureStale = true;
-    save();
+  /** Add and remove lines, and show it. */
+  function commit({ add, remove }: Change) {
+    const last = strokes[strokes.length - 1]?.id ?? -Infinity;
+    const appended = remove.length === 0 && add.every((s) => s.id > last);
+    if (remove.length > 0) {
+      const gone = new Set(remove);
+      strokes = strokes.filter((s) => !gone.has(s));
+    }
+    if (appended) strokes = strokes.concat(add);
+    else if (add.length > 0) strokes = strokes.concat(add).sort((a, b) => a.id - b.id);
+    picture.update(strokes, remove.concat(add), appended);
+    compose();
+    schedule();
+  }
+
+  /** A change the user made: it can be undone. */
+  function remember(change: Change) {
+    past.push(change);
+    future = [];
+    changed(change);
   }
 
   function add(added: Stroke[]) {
-    past.push(strokes);
-    future = [];
-    strokes = [...strokes, ...added];
-    const ctx = context(base);
-    setView(ctx, view, dpr);
-    drawStrokes(ctx, added, visible());
-    changed();
+    const change = { add: added, remove: [] };
+    commit(change);
+    remember(change);
   }
 
   function undo() {
-    const previous = past.pop();
-    if (!previous) return;
-    future.push(strokes);
-    strokes = previous;
-    redraw();
-    changed();
+    const change = past.pop();
+    if (!change) return;
+    const back = { add: change.remove, remove: change.add };
+    commit(back);
+    future.push(change);
+    changed(back);
   }
 
   function redo() {
-    const next = future.pop();
-    if (!next) return;
-    past.push(strokes);
-    strokes = next;
-    redraw();
-    changed();
+    const change = future.pop();
+    if (!change) return;
+    commit(change);
+    past.push(change);
+    changed(change);
   }
 
+  function changed(change: Change) {
+    canUndo = past.length > 0;
+    canRedo = future.length > 0;
+    pictureStale = true;
+    pending.push(change);
+    save();
+  }
+
+  let pending: Change[] = [];
+  let saving: Promise<void> = Promise.resolve();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let unsaved = false;
   let pictureStale = false;
   function save() {
     unsaved = true;
     clearTimeout(saveTimer);
-    // Not while the next line is being written: the whole memo is written here, which takes time when it is large
+    // Not while the next line is being written
     saveTimer = setTimeout(() => void write(null), 500);
   }
 
-  async function write(thumb: string | null) {
+  /** Save what changed: only that, so that a large memo takes no longer than a small one. */
+  function write(thumb: string | null): Promise<void> {
     clearTimeout(saveTimer);
     unsaved = false;
     // A blank page that was never written on is not kept
-    if (strokes.length === 0 && !kept) return;
-    kept = true;
+    if (strokes.length === 0 && !kept) return saving;
+    const changes = pending;
+    pending = [];
     if (thumb) pictureStale = false;
-    await memos.save(id, JSON.stringify({ strokes }), thumb);
+    let send: () => Promise<void>;
+    if (kept) {
+      const lines = changes.map((c) => JSON.stringify({ add: c.add, remove: c.remove.map((s) => s.id) }));
+      send = () => memos.append(id, lines.join('\n') || null, thumb);
+    } else {
+      // The first save of a new memo holds the whole of it
+      kept = true;
+      const data = JSON.stringify({ strokes });
+      send = () => memos.save(id, data, thumb);
+    }
+    // One after another, in the order of the changes
+    saving = saving.then(send).catch((error) => void (status = String(error)));
+    return saving;
   }
 
   let closing = false;
@@ -277,13 +338,13 @@
     stroke.points.push(at.x, at.y, e.pressure, Math.max(0, e.timeStamp - start));
   }
 
-  function erase(at: Point) {
-    const world = toWorld(view, at);
-    const rest = strokes.filter((s) => !hits(s, world.x, world.y, ERASER_RADIUS / view.scale));
-    if (rest.length !== strokes.length) {
-      strokes = rest;
-      redrawSoon();
-    }
+  /** Remove the lines the eraser touched at any of the points. Returns them. */
+  function erase(at: Point[]): Stroke[] {
+    const radius = ERASER_RADIUS / view.scale;
+    const world = at.map((p) => toWorld(view, p));
+    const hit = strokes.filter((s) => world.some((p) => hits(s, p.x, p.y, radius)));
+    if (hit.length > 0) commit({ add: [], remove: hit });
+    return hit;
   }
 
   /** Draw where the line will probably be by the time it is on the screen. */
@@ -326,7 +387,7 @@
       // The hand landed before the pen: put the page back
       touches.clear();
       if (beforeTouch) view = beforeTouch;
-      redraw();
+      compose();
     }
     if (drag) return;
     e.preventDefault();
@@ -336,8 +397,7 @@
     if (e.button === 1 || tool === 'move') {
       drag = { kind: 'pan', pointer: e.pointerId, last: at };
     } else if (tool === 'eraser' || eraserEnd) {
-      drag = { kind: 'erase', pointer: e.pointerId, before: strokes };
-      erase(at);
+      drag = { kind: 'erase', pointer: e.pointerId, removed: erase([at]) };
     } else if (e.button === 0) {
       const stroke: Stroke = { id: nextId++, color, width, pressure, points: [] };
       addPoint(stroke, e, e.timeStamp);
@@ -378,7 +438,7 @@
       }
       stats.handler.push(performance.now() - start);
     } else if (drag.kind === 'erase') {
-      for (const each of events) erase(position(each));
+      drag.removed.push(...erase(events.map(position)));
     } else {
       const at = position(e);
       view = { ...view, x: view.x + at.x - drag.last.x, y: view.y + at.y - drag.last.y };
@@ -404,31 +464,32 @@
       clear(context(ahead));
       noteLine(done.stroke, INPUT_NAMES[e.pointerType] ?? e.pointerType, e.timeStamp - done.start);
     } else if (done.kind === 'erase') {
-      if (done.before !== strokes) {
-        past.push(done.before);
-        future = [];
-        changed();
-      }
+      if (done.removed.length > 0) remember({ add: [], remove: done.removed });
     } else {
       configureInk();
       flushStatsLater();
     }
     if (unsaved) save();
+    schedule();
   }
 
   function cancel(e: PointerEvent) {
     if (touches.delete(e.pointerId)) {
       // Taken away (the native pen landed, or the system saw a palm): put the page back
       if (beforeTouch) view = beforeTouch;
-      redraw();
+      compose();
+      schedule();
       configureInk();
       return;
     }
     if (drag?.pointer !== e.pointerId) return;
+    const done = drag;
     drag = null;
     clear(context(live));
     clear(context(ahead));
+    if (done.kind === 'erase' && done.removed.length > 0) remember({ add: [], remove: done.removed });
     if (unsaved) save();
+    schedule();
   }
 
   function leave(e: PointerEvent) {
@@ -455,7 +516,7 @@
 
   function load() {
     const top = toWorld(view, { x: 40, y: 40 });
-    add(sampleStrokes(3000, strokes.length + 1, top.x, top.y));
+    add(sampleStrokes(3000, strokes.length + 1, top.x, top.y).map((s) => ({ ...s, id: nextId++ })));
     status = `線: ${strokes.length} 本`;
   }
 
@@ -493,6 +554,7 @@
       }),
     );
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       area.removeEventListener('wheel', wheel);
       document.removeEventListener('visibilitychange', hidden);

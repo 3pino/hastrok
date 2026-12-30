@@ -41,6 +41,44 @@ export function bounds(s: Stroke): Box {
   return box;
 }
 
+/**
+ * The points of a line that show in a picture where `pixel` world units make one device pixel: x, y and radius for
+ * each. A point closer than that to the one before, with the same width to the pixel, would not show.
+ */
+export function visiblePoints(s: Stroke, pixel: number): number[] {
+  const p = s.points;
+  const kept: number[] = [];
+  for (let i = 0; i < p.length; i += STRIDE) {
+    const r = widthAt(s.width, s.pressure, p[i + 2]) / 2;
+    const n = kept.length;
+    const last = i === p.length - STRIDE;
+    if (n > 0 && !last && Math.hypot(p[i] - kept[n - 3], p[i + 1] - kept[n - 2]) < pixel && Math.abs(r - kept[n - 1]) * 2 < pixel) {
+      continue;
+    }
+    kept.push(p[i], p[i + 1], r);
+  }
+  return kept;
+}
+
+/**
+ * What changed in a memo: lines added and the ids of lines removed, one JSON object in each line of the text.
+ * The lines are in the order they were written, which is the order of their ids.
+ */
+export function applyChanges(strokes: Stroke[], log: string): Stroke[] {
+  const byId = new Map(strokes.map((s) => [s.id, s]));
+  for (const line of log.split('\n')) {
+    let change: { add?: Stroke[]; remove?: number[] };
+    try {
+      change = JSON.parse(line);
+    } catch {
+      continue; // an empty line, or one cut off by the app being closed
+    }
+    for (const id of change.remove ?? []) byId.delete(id);
+    for (const s of change.add ?? []) byId.set(s.id, s);
+  }
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
 export function overlaps(a: Box, b: Box): boolean {
   return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
 }

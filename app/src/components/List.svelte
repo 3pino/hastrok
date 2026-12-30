@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { Stroke } from '../lib/model';
+  import { applyChanges, type Stroke } from '../lib/model';
   import { thumbnail } from '../lib/render';
   import { sampleStrokes } from '../lib/sample';
   import { allFiles, ink, isAndroid, isLinux, isWindows, memos, openNativePen, perf, vault, type MemoInfo } from '../lib/native';
@@ -35,8 +35,8 @@
 
   async function open(id: string) {
     const openedAt = performance.now();
-    const data = await memos.load(id);
-    onopen(id, JSON.parse(data).strokes, openedAt);
+    const { base, log } = await memos.load(id);
+    onopen(id, applyChanges(JSON.parse(base).strokes, log), openedAt);
   }
 
   async function scanVault() {
