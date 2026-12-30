@@ -233,7 +233,7 @@
     <div class="grid">
       {#each folders as folder (folder.path)}
         <div class="card">
-          <button class="open" onclick={() => onfolder(folder.path)}>
+          <button class="open" aria-label={nameOf(folder.path)} onclick={() => onfolder(folder.path)}>
             <span class="picture folder"><FolderIcon size={48} /></span>
           </button>
           <div class="caption">
