@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hastrok memo data",
+  "description": "The JSON in the hastrok block of a memo file (format version 1, docs/format.md). Fields that are not listed here are allowed, and are kept.",
+  "type": "object",
+  "required": ["objects"],
+  "properties": {
+    "objects": {
+      "description": "What is on the canvas. Later ones are shown on top.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/object" }
+    }
+  },
+  "$defs": {
+    "object": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "description": "Unique in the file.", "type": "string", "minLength": 1 },
+        "type": { "type": "string" }
+      },
+      "if": { "properties": { "type": { "const": "stroke" } } },
+      "then": { "$ref": "#/$defs/stroke" }
+    },
+    "stroke": {
+      "type": "object",
+      "required": ["points"],
+      "properties": {
+        "time": { "description": "When the line was started, ms since 1970.", "type": "integer", "minimum": 0 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "width": { "description": "In px.", "type": "number", "exclusiveMinimum": 0 },
+        "points": {
+          "description": "x, y, pressure and time for each point: the first point as it is, each later one as the difference from the one before. x and y in 0.01 px, pressure in 0.001, time in ms from `time`.",
+          "type": "array",
+          "minItems": 4,
+          "items": { "type": "integer" }
+        }
+      }
+    }
+  }
+}

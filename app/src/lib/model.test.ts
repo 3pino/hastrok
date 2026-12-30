@@ -1,57 +1,55 @@
 import { describe, expect, it } from 'vitest';
-import { applyChanges, bounds, hits, visiblePoints, widthAt, type Stroke } from './model';
-import { sampleStrokes } from './sample';
+import { applyChange, hits, invert, removal, visiblePoints, type Change, type Stroke } from './model';
 
-const line: Stroke = { id: 1, color: '#000000', width: 2, pressure: false, points: [0, 0, 0.5, 0, 100, 0, 0.5, 10] };
+const line = (id: string, points = [0, 0, 0.5, 0, 10, 0, 0.5, 4]): Stroke => ({
+  id,
+  color: '#000000',
+  width: 2,
+  time: 0,
+  points,
+});
+const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id) => line(id));
+const ids = (strokes: Stroke[]) => strokes.map((s) => s.id).join('');
+const erase = (strokes: Stroke[], ...gone: Stroke[]): Change => ({ add: [], remove: removal(strokes, new Set(gone)) });
 
-describe('model', () => {
-  it('covers the line with its width', () => {
-    expect(bounds(line)).toEqual({ minX: -1, minY: -1, maxX: 101, maxY: 1 });
+describe('changes', () => {
+  it('adds on top', () => {
+    expect(ids(applyChange([a], { add: [{ stroke: b, before: null }], remove: [] }))).toBe('ab');
   });
 
-  it('erases only what the circle touches', () => {
-    expect(hits(line, 50, 8, 8)).toBe(true);
-    expect(hits(line, 50, 10, 8)).toBe(false);
-    expect(hits(line, 120, 0, 8)).toBe(false);
+  it('puts removed lines back where they were', () => {
+    const all = [a, b, c, d];
+    const change = erase(all, b, c);
+    const without = applyChange(all, change);
+    expect(ids(without)).toBe('ad');
+    const back = applyChange(without, invert(change));
+    expect(ids(back)).toBe('abcd');
+    expect(ids(applyChange(back, invert(invert(change))))).toBe('ad');
   });
 
-  it('erases a dot', () => {
-    const dot = { ...line, points: [5, 5, 0.5, 0] };
-    expect(hits(dot, 10, 5, 8)).toBe(true);
-    expect(hits(dot, 30, 5, 8)).toBe(false);
+  it('puts back the lines of one eraser drag, removed one after another', () => {
+    const all = [a, b, c];
+    const first = erase(all, b);
+    const second = erase(applyChange(all, first), a);
+    const drag = { add: [], remove: [...first.remove, ...second.remove] };
+    expect(ids(applyChange(applyChange(all, drag), invert(drag)))).toBe('abc');
   });
 
-  it('follows the pressure only when asked to', () => {
-    expect(widthAt(2, false, 1)).toBe(2);
-    expect(widthAt(2, true, 0.5)).toBeCloseTo(2);
-    expect(widthAt(2, true, 1)).toBeCloseTo(3.4);
+  it('changes nothing when applied again', () => {
+    const change: Change = { add: [{ stroke: b, before: null }], remove: [] };
+    expect(ids(applyChange(applyChange([a], change), change))).toBe('ab');
+  });
+});
+
+describe('lines', () => {
+  it('is hit by the eraser near it', () => {
+    expect(hits(a, 5, 3, 2)).toBe(true);
+    expect(hits(a, 5, 4, 2)).toBe(false);
+    expect(hits(line('dot', [1, 1, 0.5, 0]), 2, 2, 1)).toBe(true);
   });
 
-  it('leaves out what is finer than a pixel, and keeps the ends', () => {
-    const fine = { ...line, points: [0, 0, 0.5, 0, 0.4, 0, 0.5, 1, 0.8, 0, 0.5, 2, 1.2, 0, 0.5, 3, 1.3, 0, 0.5, 4] };
-    expect(visiblePoints(fine, 1)).toEqual([0, 0, 1, 1.2, 0, 1, 1.3, 0, 1]);
-    expect(visiblePoints(fine, 0.1)).toHaveLength(5 * 3);
-  });
-
-  it('keeps a point where the width changes visibly', () => {
-    const pressed = { ...line, width: 10, pressure: true, points: [0, 0, 0.1, 0, 0.1, 0, 0.9, 1, 0.2, 0, 0.9, 2] };
-    expect(visiblePoints(pressed, 1)).toHaveLength(3 * 3);
-  });
-
-  it('applies the added and removed lines in order, and skips a cut off line', () => {
-    const at = (id: number) => ({ ...line, id });
-    const log = [
-      JSON.stringify({ add: [at(3), at(4)] }),
-      '',
-      JSON.stringify({ remove: [2, 3] }),
-      JSON.stringify({ add: [at(2)], remove: [] }),
-      '{"add":[{"id":9',
-    ].join('\n');
-    expect(applyChanges([at(1), at(2)], log).map((s) => s.id)).toEqual([1, 2, 4]);
-  });
-
-  it('makes the same samples every time', () => {
-    expect(sampleStrokes(5, 3)).toEqual(sampleStrokes(5, 3));
-    expect(sampleStrokes(5, 3)).toHaveLength(5);
+  it('leaves out points that would not show', () => {
+    const s = line('s', [0, 0, 0, 0, 0.1, 0, 0, 1, 5, 0, 0, 2, 5.1, 0, 0, 3]);
+    expect(visiblePoints(s, 1)).toEqual([0, 0, 5, 0, 5.1, 0]);
   });
 });
