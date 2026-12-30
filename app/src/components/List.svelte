@@ -3,7 +3,7 @@
   import type { Stroke } from '../lib/model';
   import { thumbnail } from '../lib/render';
   import { sampleStrokes } from '../lib/sample';
-  import { allFiles, isAndroid, isLinux, memos, openNativePen, perf, vault, type MemoInfo } from '../lib/native';
+  import { allFiles, ink, isAndroid, isLinux, memos, openNativePen, perf, vault, type MemoInfo } from '../lib/native';
   import { parseEntries, report } from '../lib/report';
 
   let { onopen }: { onopen: (id: string, strokes: Stroke[], openedAt: number) => void } = $props();
@@ -55,13 +55,14 @@
   }
 
   async function grant() {
-    const error = await allFiles.fix();
-    if (error) {
-      message = `許可できません: ${error}`;
-      return;
-    }
-    message = '';
-    await scanVault();
+    // Through Shizuku when it is running, else on Android's own page; `shown` searches when the user is back
+    const refused = await allFiles.fix().catch(String);
+    if (refused) await ink.allFilesPage();
+    else await scanVault();
+  }
+
+  function shown() {
+    if (document.visibilityState === 'visible' && needsAccess) void scanVault();
   }
 
   async function copy() {
@@ -100,6 +101,8 @@
     })().catch((error) => (message = String(error)));
   });
 </script>
+
+<svelte:document onvisibilitychange={shown} />
 
 <div class="screen">
   <div class="bar">
