@@ -127,7 +127,8 @@ pub fn list(data: &Path, root: &Path) -> io::Result<Vec<MemoInfo>> {
             if kind.is_dir() {
                 pending.push(entry.path());
             } else if is_memo(file) {
-                let Ok(metadata) = entry.metadata() else {
+                // Of what a link points to, as when its picture is saved
+                let Ok(metadata) = fs::metadata(entry.path()) else {
                     continue;
                 };
                 let id = entry.path().to_string_lossy().into_owned();
@@ -287,7 +288,10 @@ mod tests {
         );
         assert_eq!(memos[0].thumb, None);
         save_thumb(&data, &memos[0].id, "data:x").unwrap();
-        assert_eq!(list(&data, &vault).unwrap()[0].thumb.as_deref(), Some("data:x"));
+        assert_eq!(
+            list(&data, &vault).unwrap()[0].thumb.as_deref(),
+            Some("data:x")
+        );
         // A picture of an older version of the memo is not shown
         fs::write(&memos[0].id, "changed").unwrap();
         assert_eq!(list(&data, &vault).unwrap()[0].thumb, None);

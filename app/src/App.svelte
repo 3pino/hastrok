@@ -73,6 +73,7 @@
       id={opened.id}
       initial={opened.strokes}
       onback={() => history.back()}
+      onstay={() => history.pushState({ memo: opened?.id }, '')}
       onclosed={(failed) => {
         error = failed;
         opened = null;

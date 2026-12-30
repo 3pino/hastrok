@@ -350,7 +350,8 @@ mod tests {
 
     #[test]
     fn uses_the_last_block() {
-        let text = "```hastrok\nan example\n```\n\n```hastrok\n{\"objects\":[{\"id\":\"a\"}]}\n```\n";
+        let text =
+            "```hastrok\nan example\n```\n\n```hastrok\n{\"objects\":[{\"id\":\"a\"}]}\n```\n";
         assert_eq!(ids(&Memo::parse(text).unwrap()), ["a"]);
     }
 

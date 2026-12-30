@@ -12,6 +12,7 @@
     initial,
     onback,
     onclosed,
+    onstay,
   }: {
     id: string;
     initial: Stroke[];
@@ -19,6 +20,8 @@
     onback: () => void;
     /** `error` is shown in the list. */
     onclosed: (error: string) => void;
+    /** The memo is not left after all. */
+    onstay: () => void;
   } = $props();
 
   const COLORS = [
@@ -171,10 +174,22 @@
     }
   }
 
+  /** The core refused a change. */
+  let refused = false;
+
   /** One after another, in the order of the changes. One that fails stays and goes with the next. */
   function pump(): Promise<void> {
     sending ??= sendAll()
-      .catch(() => void (message = SAVE_FAILED))
+      .then(
+        () => {
+          if (refused && message === SAVE_FAILED) message = '';
+          refused = false;
+        },
+        () => {
+          refused = true;
+          message = SAVE_FAILED;
+        },
+      )
       .finally(() => (sending = null));
     return sending;
   }
@@ -239,6 +254,7 @@
   /** Look for changes made elsewhere when the app is back in front. */
   async function check() {
     if (document.visibilityState !== 'visible') return;
+    void pump();
     const objects = await memos.check(id).catch(() => null);
     if (objects) reloaded(objects);
   }
@@ -249,6 +265,12 @@
     if (closing) return;
     closing = true;
     const path = await saved(memos.close);
+    if (unsent.length > 0) {
+      // These are only here, so leaving would lose them. With the others, what was taken is in the journal
+      closing = false;
+      onstay();
+      return;
+    }
     if (path) await savePicture(path);
     onclosed(path ? '' : SAVE_FAILED);
   }
@@ -274,6 +296,7 @@
   }
 
   function down(e: PointerEvent) {
+    if (closing) return;
     rect = area.getBoundingClientRect();
     const at = position(e);
     if (e.pointerType === 'touch') {
