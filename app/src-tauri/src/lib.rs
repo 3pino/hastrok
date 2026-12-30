@@ -4,10 +4,12 @@ mod vault;
 
 #[cfg(target_os = "linux")]
 mod native_pen;
+#[cfg(windows)]
+mod native_pen_windows;
 
 use tauri_kit::BuilderExt;
 
-/// A plain GTK window to compare the writing feel with (Linux only).
+/// A plain native window to compare the writing feel with (the desktop systems; Android has its own line).
 #[tauri::command]
 fn open_native_pen(app: tauri::AppHandle, pressure: bool) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -16,10 +18,15 @@ fn open_native_pen(app: tauri::AppHandle, pressure: bool) -> Result<(), String> 
         app.run_on_main_thread(move || native_pen::open(handle, pressure))
             .map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        native_pen_windows::open(app, pressure);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (app, pressure);
-        Err("Linux のみ".into())
+        Err("PC のみ".into())
     }
 }
 

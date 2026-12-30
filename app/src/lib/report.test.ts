@@ -38,8 +38,8 @@ describe('report', () => {
     expect(parseEntries(`${JSON.stringify(launch)}\n{"type":"lau`)).toHaveLength(1);
   });
 
-  it('shows what the GTK window received', () => {
-    const text = report([{ type: 'gtk', source: 'ペン', lines: 3, pressureMin: 0.1, pressureMax: 0.8, rates: [200] }]);
+  it('shows what the native window received', () => {
+    const text = report([{ type: 'window', source: 'ペン', lines: 3, pressureMin: 0.1, pressureMax: 0.8, rates: [200] }]);
     expect(text).toContain('入力: ペン、筆圧 0.1〜0.8');
     expect(text).toContain('受信: 中央 200 回/秒');
   });

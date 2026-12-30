@@ -64,6 +64,6 @@ jobs:
       - if: runner.os == 'Linux'
         run: cargo test --locked --lib
         working-directory: app/src-tauri
-      - if: runner.os == 'Linux'
-        run: cargo clippy --locked --all-targets -- -D warnings
+      # On both, for the code each system has of its own
+      - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: app/src-tauri

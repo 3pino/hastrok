@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 export const isAndroid = /Android/i.test(navigator.userAgent);
 export const isLinux = !isAndroid && /Linux/i.test(navigator.userAgent);
+export const isWindows = /Windows/i.test(navigator.userAgent);
 
 export type MemoInfo = { id: string; thumb: string | null; updated: number };
 export type Scan = { files: number; dirs: number; memos: number; unreadable: number; ms: number };

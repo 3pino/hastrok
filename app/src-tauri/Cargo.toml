@@ -33,6 +33,23 @@ gtk = "0.19"
 # The process start time
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# The native line to compare with, the process start time and the memory
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-ink = { path = "plugins/ink" }
 # Grants the access to all files through Shizuku
