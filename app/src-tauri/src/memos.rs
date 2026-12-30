@@ -270,23 +270,34 @@ impl Store {
         })
     }
 
+    /// The open memo, opened now when it was not.
+    fn session<'a>(
+        &self,
+        sessions: &'a mut HashMap<String, Session>,
+        id: &str,
+    ) -> Result<&'a mut Session, String> {
+        if !sessions.contains_key(id) {
+            let session = self.load(sessions, id)?;
+            sessions.insert(id.into(), session);
+        }
+        sessions.get_mut(id).ok_or_else(|| "unreadable".into())
+    }
+
     /// The objects of a memo, which stays open until `close`.
     pub fn open(self: &Arc<Self>, id: &str) -> Result<Vec<Box<RawValue>>, String> {
         let mut sessions = self.lock();
-        if !sessions.contains_key(id) {
-            let session = self.load(&sessions, id)?;
-            sessions.insert(id.into(), session);
-        }
-        let session = sessions.get_mut(id).ok_or("unreadable")?;
+        let session = self.session(&mut sessions, id)?;
         let objects = session.memo.objects();
         self.start(id, session);
         Ok(objects)
     }
 
+    /// Take a change to a memo. It need not be open: the screen does not open a new one, and writing what an
+    /// earlier run left behind closes the memo it wrote.
     pub fn change(self: &Arc<Self>, id: &str, change: &str) -> Result<(), String> {
         let change: Change = serde_json::from_str(change).map_err(|e| e.to_string())?;
         let mut sessions = self.lock();
-        let session = sessions.get_mut(id).ok_or("the memo is not open")?;
+        let session = self.session(&mut sessions, id)?;
         self.log(id, &session.path, &change)
             .map_err(|e| e.to_string())?;
         session.memo.apply(&change);
@@ -572,6 +583,23 @@ mod tests {
         assert_eq!(f.store.open(&id).unwrap().len(), 2);
         // Only the files of the memo remain
         assert_eq!(fs::read_dir(Path::new(&id).parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn saves_a_new_memo_as_the_screen_makes_it() {
+        let f = fixture("new");
+        // The screen asks for a path and sends the lines, without opening it
+        let path = f
+            .store
+            .new_path(&f.root.join("vault/hastrok"), "n")
+            .unwrap();
+        let id = path.to_string_lossy().into_owned();
+        f.store
+            .change(&id, r#"{"add":[{"object":{"id":"1"}}]}"#)
+            .unwrap();
+        assert_eq!(f.store.close(&id).unwrap(), path);
+        assert_eq!(Fixture::ids(&path), ["1"]);
+        assert_eq!(f.journals(), 0);
     }
 
     #[test]
