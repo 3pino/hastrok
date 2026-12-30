@@ -137,9 +137,16 @@ pub fn last(data: &Path) -> Option<String> {
 
 /// Remember the memo at `path` as the one open last. One that has no file is not remembered.
 pub fn set_last(data: &Path, path: &Path) {
+    if path.is_file() {
+        remember_last(data, path);
+    }
+}
+
+/// Like `set_last`, for a memo that was just drawn on and whose file may still be being written.
+pub fn remember_last(data: &Path, path: &Path) {
     let mut settings = settings(data);
     let last = path.to_string_lossy();
-    if !path.is_file() || settings.last.as_deref() == Some(&last) {
+    if settings.last.as_deref() == Some(&last) {
         return;
     }
     settings.last = Some(last.into_owned());

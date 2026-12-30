@@ -124,8 +124,11 @@ fn memo_previous(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 #[tauri::command(async)]
-fn memo_change(store: Memos, id: String, change: String) -> Result<(), String> {
-    store.change(&id, &change)
+fn memo_change(app: AppHandle, store: Memos, id: String, change: String) -> Result<(), String> {
+    store.change(&id, &change)?;
+    // A new memo is the last one from its first line on, however the app ends
+    vault::remember_last(&data(&app)?, &store.path(&id));
+    Ok(())
 }
 
 #[tauri::command(async)]
