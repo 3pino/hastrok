@@ -25,26 +25,57 @@ fn changes(kind: &EventKind) -> bool {
     )
 }
 
+/// A path as it is compared: Windows reports names as they are on the disk, which may differ in case from how
+/// a folder was asked for.
+fn compared(path: &Path) -> PathBuf {
+    if cfg!(windows) {
+        path.to_string_lossy().to_lowercase().into()
+    } else {
+        path.into()
+    }
+}
+
+/// Whether a change at `path` is one in `dir` itself, or of `dir` or a folder above it.
+fn about(path: &Path, dir: &Path) -> bool {
+    let (path, dir) = (compared(path), compared(dir));
+    path.parent() == Some(&dir) || dir.starts_with(&path)
+}
+
 impl Watch {
-    /// Watch `dir`, not what is below it, instead of what was watched; `None` for nothing.
+    /// Instead of what was watched, tell of the changes in a folder itself, not in folders below it; `None` for
+    /// nothing. The first path is the saving folder, the second the folder in it.
     pub fn set(
         &self,
-        dir: Option<&Path>,
+        folder: Option<(&Path, &Path)>,
         changed: impl Fn(&[PathBuf]) + Send + 'static,
     ) -> notify::Result<()> {
         let mut current = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         *current = None;
-        let Some(dir) = dir else {
+        let Some((root, dir)) = folder else {
             return Ok(());
         };
+        let shown = dir.to_owned();
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
             if let Ok(event) = event {
                 if changes(&event.kind) {
-                    changed(&event.paths);
+                    let paths: Vec<PathBuf> = event
+                        .paths
+                        .into_iter()
+                        .filter(|path| about(path, &shown))
+                        .collect();
+                    if !paths.is_empty() {
+                        changed(&paths);
+                    }
                 }
             }
         })?;
-        watcher.watch(dir, RecursiveMode::NonRecursive)?;
+        // Windows does not rename a folder while something below it is open, and watching opens it. So it is the
+        // saving folder that is watched there: the folders in it can then be renamed by others
+        if cfg!(windows) && dir.starts_with(root) {
+            watcher.watch(root, RecursiveMode::Recursive)?;
+        } else {
+            watcher.watch(dir, RecursiveMode::NonRecursive)?;
+        }
         *current = Some(watcher);
         Ok(())
     }
@@ -52,7 +83,11 @@ impl Watch {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, sync::mpsc::channel, time::Duration};
+    use std::{
+        fs,
+        sync::mpsc::channel,
+        time::{Duration, Instant},
+    };
 
     use super::*;
     use crate::tests::temporary;
@@ -64,17 +99,42 @@ mod tests {
         fs::write(&file, "x").unwrap();
         let watch = Watch::default();
         let (send, events) = channel();
+        fs::create_dir(dir.join("below")).unwrap();
         watch
-            .set(Some(&dir), move |paths| {
+            .set(Some((&dir, &dir)), move |paths| {
                 let _ = send.send(paths.to_vec());
             })
             .unwrap();
         fs::read(&file).unwrap();
         assert!(events.recv_timeout(Duration::from_millis(500)).is_err());
+        // Not told of what happens further down
+        fs::write(dir.join("below").join("b.hastrok.md"), "x").unwrap();
         fs::write(&file, "y").unwrap();
-        let paths = events.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert!(paths.iter().any(|p| p.ends_with("a.hastrok.md")));
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            let paths = events.recv_timeout(left).unwrap();
+            // The folder below may be told of as changed itself (Windows), but not the memo in it
+            assert!(!paths.iter().any(|p| p.ends_with("b.hastrok.md")));
+            if paths.iter().any(|p| p.ends_with("a.hastrok.md")) {
+                break;
+            }
+        }
         watch.set(None, |_| {}).unwrap();
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lets_others_rename_the_folders_above() {
+        let base = temporary("watch-above");
+        let root = base.join("vault");
+        let dir = root.join("a/b");
+        fs::create_dir_all(&dir).unwrap();
+        let watch = Watch::default();
+        watch.set(Some((&root, &dir)), |_| {}).unwrap();
+        fs::rename(root.join("a"), root.join("c")).unwrap();
+        fs::rename(&root, base.join("renamed")).unwrap();
+        watch.set(None, |_| {}).unwrap();
+        fs::remove_dir_all(&base).unwrap();
     }
 }

@@ -265,9 +265,12 @@ fn watch(
     };
     let dir = dir.filter(|d| d.is_dir());
     let watched = dir.is_some();
+    // Without the saving folder the folder itself stands in for it
+    let root = saving_folder(&app).ok().or_else(|| dir.clone());
     let store = store.inner().clone();
+    let folder = root.as_deref().zip(dir.as_deref());
     watching
-        .set(dir.as_deref(), move |paths| match (&memo, &file) {
+        .set(folder, move |paths| match (&memo, &file) {
             (Some(id), Some(file)) => {
                 if paths
                     .iter()
