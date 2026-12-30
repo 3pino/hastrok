@@ -15,7 +15,7 @@
 
 ## 測る値
 
-`measure.jsonl`（アプリのデータのフォルダ）に 1 行ずつ追記します。一覧の「結果をコピー」で要約できます。
+`measure.jsonl` に 1 行ずつ追記します。場所はアプリのデータのフォルダで、Android は adb で読める `Android/data/dev.hastrok.prototype/files/Documents/` です。一覧の「結果をコピー」で要約できます。
 
 | 値 | 測り方 |
 | --- | --- |

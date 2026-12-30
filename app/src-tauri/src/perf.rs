@@ -217,7 +217,12 @@ pub fn perf_memory() -> Memory {
 }
 
 fn log_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    // On Android in the app's own folder on the shared storage, where adb can read it
+    #[cfg(target_os = "android")]
+    let dir = app.path().document_dir();
+    #[cfg(not(target_os = "android"))]
+    let dir = app.path().app_data_dir();
+    let dir = dir.map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join("measure.jsonl"))
 }
