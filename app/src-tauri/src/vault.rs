@@ -370,7 +370,7 @@ mod tests {
         fs::write(vault.join("notes/note.md"), "x").unwrap();
         fs::write(vault.join("mixed/note.md"), "x").unwrap();
         fs::write(vault.join("mixed/deep/b.hastrok.md"), "x").unwrap();
-        let folders: Vec<(String, bool)> = list(&vault, &vault)
+        let folders: Vec<(String, bool, bool)> = list(&vault, &vault)
             .unwrap()
             .folders
             .into_iter()
