@@ -131,7 +131,9 @@ mod tests {
     #[test]
     fn knows_memos_and_their_conflict_copies() {
         assert!(is_memo("note.hastrok.md"));
-        assert!(is_memo("note.hastrok.sync-conflict-20260101-000000-AAAAAAA.md"));
+        assert!(is_memo(
+            "note.hastrok.sync-conflict-20260101-000000-AAAAAAA.md"
+        ));
         assert!(!is_memo("note.md"));
         assert!(!is_memo("hastrok.md"));
     }

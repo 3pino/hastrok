@@ -32,9 +32,9 @@ export type WriteEntry = {
   memoStrokes: number;
 };
 
-/** The lines written in the plain GTK window (Linux), one entry each time it is closed. */
-export type GtkEntry = {
-  type: 'gtk';
+/** The lines written in the plain native window (desktop), one entry each time it is closed. */
+export type WindowEntry = {
+  type: 'window';
   source: string;
   lines: number;
   pressureMin: number | null;
@@ -42,7 +42,7 @@ export type GtkEntry = {
   rates: number[];
 };
 
-export type Entry = LaunchEntry | OpenEntry | WriteEntry | GtkEntry;
+export type Entry = LaunchEntry | OpenEntry | WriteEntry | WindowEntry;
 
 export function parseEntries(log: string): Entry[] {
   const entries: Entry[] = [];
@@ -97,15 +97,16 @@ export function report(entries: Entry[]): string {
     if (frames.count) out.push(`  移動中の間隔: 中央 ${frames.median} ms / 95% ${frames.p95} ms`);
     out.push(`  メモの線の数: 最大 ${Math.max(...w.map((e) => e.memoStrokes))}`);
   }
-  const gtk = entries.filter((e): e is GtkEntry => e.type === 'gtk');
-  if (gtk.length > 0) {
-    const rate = summarize(gtk.flatMap((e) => e.rates));
-    const sources = [...new Set(gtk.map((e) => e.source))].join('・');
-    const pressed = gtk.filter((e) => e.pressureMin !== null);
+  const native = entries.filter((e): e is WindowEntry => e.type === 'window');
+  if (native.length > 0) {
+    const rate = summarize(native.flatMap((e) => e.rates));
+    const sources = [...new Set(native.map((e) => e.source))].join('・');
+    const pressed = native.filter((e) => e.pressureMin !== null);
+    const two = (p: number) => Math.round(p * 100) / 100;
     const pressure = pressed.length
-      ? `${Math.min(...pressed.map((e) => e.pressureMin!))}〜${Math.max(...pressed.map((e) => e.pressureMax))}`
+      ? `${two(Math.min(...pressed.map((e) => e.pressureMin!)))}〜${two(Math.max(...pressed.map((e) => e.pressureMax)))}`
       : 'なし';
-    out.push(`[Linux のネイティブの線] 線 ${gtk.reduce((n, e) => n + e.lines, 0)} 本`);
+    out.push(`[別の窓のネイティブの線] 線 ${native.reduce((n, e) => n + e.lines, 0)} 本`);
     out.push(`  入力: ${sources}、筆圧 ${pressure}`);
     if (rate.count) out.push(`  受信: 中央 ${rate.median} 回/秒`);
   }

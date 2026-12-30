@@ -1392,6 +1392,7 @@ dependencies = [
  "tauri-kit",
  "tauri-plugin-ink",
  "tauri-plugin-shizuku",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

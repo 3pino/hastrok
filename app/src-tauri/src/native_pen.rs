@@ -192,7 +192,7 @@ pub fn open(app: tauri::AppHandle, follow_pressure: bool) {
             return;
         }
         let entry = serde_json::json!({
-            "type": "gtk",
+            "type": "window",
             "source": writing.source,
             "lines": writing.lines,
             "pressureMin": writing.pressure_min,

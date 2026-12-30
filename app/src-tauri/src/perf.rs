@@ -22,7 +22,8 @@ pub struct Launch {
 
 #[derive(serde::Serialize)]
 pub struct Memory {
-    /// Proportional set size of the app's processes. On Android the web view's own process is not included.
+    /// The app's processes: the proportional set size on Linux and Android (without the web view's own process on
+    /// Android), the private working set on Windows (what Task Manager shows).
     kb: u64,
     processes: usize,
 }
@@ -60,9 +61,33 @@ fn since_start_ms() -> Option<f64> {
     Some(now - ticks as f64 * 1000.0 / per_second as f64)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn since_start_ms() -> Option<f64> {
-    // Android asks the Kotlin side; other systems are not measured by the prototype
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::{
+            SystemInformation::GetSystemTimeAsFileTime,
+            Threading::{GetCurrentProcess, GetProcessTimes},
+        },
+    };
+    // In units of 100 ns
+    let units = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    // SAFETY: the calls only write into the given structs
+    unsafe {
+        let mut times: [FILETIME; 4] = std::mem::zeroed();
+        let [created, exited, kernel, user] = &mut times;
+        if GetProcessTimes(GetCurrentProcess(), created, exited, kernel, user) == 0 {
+            return None;
+        }
+        let mut now: FILETIME = std::mem::zeroed();
+        GetSystemTimeAsFileTime(&mut now);
+        Some(units(now).saturating_sub(units(times[0])) as f64 / 10_000.0)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn since_start_ms() -> Option<f64> {
+    // Android asks the Kotlin side
     None
 }
 
@@ -76,7 +101,7 @@ pub fn perf_launch() -> Launch {
 
 /// The `Pss:` line of `/proc/<pid>/smaps_rollup`, in kB.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn pss_kb(pid: u32) -> Option<u64> {
+fn memory_kb(pid: u32) -> Option<u64> {
     fs::read_to_string(format!("/proc/{pid}/smaps_rollup"))
         .ok()?
         .lines()
@@ -87,10 +112,33 @@ fn pss_kb(pid: u32) -> Option<u64> {
         .ok()
 }
 
-/// This process and everything it started (the web view's processes on Linux).
+#[cfg(windows)]
+fn memory_kb(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2},
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+    };
+    // SAFETY: the counters are as large as they are said to be, and the handle is closed
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut counters: PROCESS_MEMORY_COUNTERS_EX2 = std::mem::zeroed();
+        let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+        let ok = K32GetProcessMemoryInfo(process, (&raw mut counters).cast(), size);
+        CloseHandle(process);
+        (ok != 0).then_some(counters.PrivateWorkingSetSize as u64 / 1024)
+    }
+}
+
+/// The id and the parent's id of every process.
 #[cfg(target_os = "linux")]
-fn processes() -> Vec<u32> {
-    let parents: Vec<(u32, u32)> = fs::read_dir("/proc")
+fn parents() -> Vec<(u32, u32)> {
+    fs::read_dir("/proc")
         .into_iter()
         .flatten()
         .filter_map(|entry| {
@@ -105,7 +153,41 @@ fn processes() -> Vec<u32> {
                 .ok()?;
             Some((pid, parent))
         })
-        .collect();
+        .collect()
+}
+
+#[cfg(windows)]
+fn parents() -> Vec<(u32, u32)> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+    let mut found = Vec::new();
+    // SAFETY: the entry's size is set and the snapshot is closed
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return found;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry);
+        while more != 0 {
+            found.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+    }
+    found
+}
+
+/// This process and everything it started (the web view's processes on the desktop).
+#[cfg(any(target_os = "linux", windows))]
+fn processes() -> Vec<u32> {
+    let parents = parents();
     let mut found = vec![std::process::id()];
     let mut next = 0;
     while next < found.len() {
@@ -116,7 +198,7 @@ fn processes() -> Vec<u32> {
     found
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn processes() -> Vec<u32> {
     vec![std::process::id()]
 }
@@ -124,9 +206,9 @@ fn processes() -> Vec<u32> {
 #[tauri::command(async)]
 pub fn perf_memory() -> Memory {
     let processes = processes();
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    let kb = processes.iter().filter_map(|&pid| pss_kb(pid)).sum();
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
+    let kb = processes.iter().filter_map(|&pid| memory_kb(pid)).sum();
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     let kb = 0;
     Memory {
         kb,

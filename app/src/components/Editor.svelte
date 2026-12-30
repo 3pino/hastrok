@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { STRIDE, hits, pointCount, type Stroke } from '../lib/model';
+  import { STRIDE, hits, pointCount, widthAt, type Stroke } from '../lib/model';
   import { pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
   import { clear, drawSegments, drawStrokes, setView, thumbnail } from '../lib/render';
   import { sampleStrokes } from '../lib/sample';
-  import { ink, isAndroid, memos, perf } from '../lib/native';
+  import { ink, isAndroid, isWindows, memos, perf } from '../lib/native';
   import type { WriteEntry } from '../lib/report';
 
   let {
@@ -42,6 +42,10 @@
   let width = $state(WIDTHS[1].value);
   let pressure = $state(true);
   let predict = $state(false);
+  /** Windows draws the tip of the line itself, ahead of the page (delegated ink). */
+  let assist = $state(false);
+  type Presenter = { updateInkTrailStartPoint(e: PointerEvent, style: { color: string; diameter: number }): void };
+  let presenter = $state.raw<Presenter | null>(null);
   let line = $state<'web' | 'native'>('web');
   let canUndo = $state(false);
   let canRedo = $state(false);
@@ -368,6 +372,10 @@
       setView(ctx, view, dpr);
       drawSegments(ctx, drag.stroke, from);
       if (predict) drawAhead(drag.stroke, e);
+      if (assist) {
+        const diameter = Math.max(1, widthAt(width, pressure, e.pressure) * view.scale);
+        presenter?.updateInkTrailStartPoint(e, { color, diameter });
+      }
       stats.handler.push(performance.now() - start);
     } else if (drag.kind === 'erase') {
       for (const each of events) erase(position(each));
@@ -467,6 +475,8 @@
     const observer = new ResizeObserver(resize);
     observer.observe(area);
     rect = area.getBoundingClientRect();
+    const inkApi = (navigator as { ink?: { requestPresenter(o: { presentationArea: Element }): Promise<Presenter> } }).ink;
+    if (isWindows) void inkApi?.requestPresenter({ presentationArea: area }).then((p) => (presenter = p));
     area.addEventListener('wheel', wheel, { passive: false });
     const hidden = () => {
       if (document.visibilityState !== 'hidden') return;
@@ -527,6 +537,9 @@
     <button class={['btn', { primary: pressure }]} aria-pressed={pressure} onclick={() => (pressure = !pressure)}>筆圧</button>
     {#if line === 'web'}
       <button class={['btn', { primary: predict }]} aria-pressed={predict} onclick={() => (predict = !predict)}>先読み</button>
+      {#if presenter}
+        <button class={['btn', { primary: assist }]} aria-pressed={assist} onclick={() => (assist = !assist)}>OS の補助</button>
+      {/if}
     {/if}
     <button class="btn" onclick={load}>線を 3000 本追加</button>
   </div>
@@ -538,6 +551,7 @@
     onpointerup={up}
     onpointercancel={cancel}
     onpointerleave={leave}
+    oncontextmenu={(e) => e.preventDefault()}
     role="application"
     aria-label="手書き"
   >

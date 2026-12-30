@@ -3,7 +3,7 @@
   import type { Stroke } from '../lib/model';
   import { thumbnail } from '../lib/render';
   import { sampleStrokes } from '../lib/sample';
-  import { allFiles, ink, isAndroid, isLinux, memos, openNativePen, perf, vault, type MemoInfo } from '../lib/native';
+  import { allFiles, ink, isAndroid, isLinux, isWindows, memos, openNativePen, perf, vault, type MemoInfo } from '../lib/native';
   import { parseEntries, report } from '../lib/report';
 
   let { onopen }: { onopen: (id: string, strokes: Stroke[], openedAt: number) => void } = $props();
@@ -108,7 +108,7 @@
   <div class="bar">
     <strong>Hastrok 試作</strong>
     <span class="spacer"></span>
-    {#if isLinux}
+    {#if isLinux || isWindows}
       <button class="btn" onclick={() => void openNativePen(true)}>ネイティブの線</button>
     {/if}
     <button class="btn" onclick={copy}>結果をコピー</button>
