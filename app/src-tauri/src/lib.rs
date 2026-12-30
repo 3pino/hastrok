@@ -1,6 +1,12 @@
+#[cfg(target_os = "android")]
+mod android;
 mod document;
+mod files;
+#[cfg(windows)]
+mod jumplist;
 mod memos;
 mod vault;
+mod watch;
 
 use std::{
     path::{Path, PathBuf},
@@ -12,12 +18,50 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_kit::BuilderExt;
 
 use memos::{Event, Store};
+use watch::Watch;
 
-/// Where new memos go, inside the saving folder.
-const NEW_MEMOS: &str = "hastrok";
+/// What the shortcuts of the app can ask for, as the argument that says it. Android has its own in
+/// `MainActivity.kt`.
+#[cfg(desktop)]
+const SHORTCUTS: &[(&str, &str)] = &[("新しい白紙", "--new"), ("前回のメモ", "--previous")];
 
 type Memos<'a> = State<'a, Arc<Store>>;
 type Objects = Vec<Box<RawValue>>;
+
+/// What a shortcut asked for, until the screen takes it.
+#[cfg(desktop)]
+struct Launch(std::sync::Mutex<Option<String>>);
+
+#[cfg(desktop)]
+impl Launch {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// The shortcut in a command line, without its `--`.
+#[cfg(desktop)]
+fn asked(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter()
+        .skip(1)
+        .find(|a| SHORTCUTS.iter().any(|(_, argument)| a == argument))
+        .map(|a| a.trim_start_matches('-').into())
+}
+
+/// The app was started again while it runs: show it, and do what was asked.
+#[cfg(desktop)]
+fn second_launch(app: &AppHandle, args: Vec<String>) {
+    tauri_kit::show_main_window(app);
+    let (Some(action), Some(launch)) = (asked(args), app.try_state::<Launch>()) else {
+        return;
+    };
+    *launch.lock() = Some(action);
+    if let Err(error) = app.emit("launch", ()) {
+        eprintln!("failed to tell of the launch: {error}");
+    }
+}
 
 fn data(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
@@ -34,22 +78,49 @@ fn shown(path: PathBuf) -> String {
 }
 
 #[tauri::command(async)]
-fn memos_list(app: AppHandle, store: Memos) -> Result<Vec<vault::MemoInfo>, String> {
+fn memos_list(app: AppHandle, store: Memos) -> Result<vault::Listing, String> {
     // Before looking: what an earlier run left unwritten
     store.recover();
     vault::list(&data(&app)?, &saving_folder(&app)?).map_err(|e| e.to_string())
 }
 
+/// A path for a new memo in `folder` of the Vault; without it, in the folder for new memos.
 #[tauri::command(async)]
-fn memo_new(app: AppHandle, store: Memos, name: String) -> Result<String, String> {
-    store
-        .new_path(&saving_folder(&app)?.join(NEW_MEMOS), &name)
-        .map(shown)
+fn memo_new(
+    app: AppHandle,
+    store: Memos,
+    name: String,
+    folder: Option<String>,
+) -> Result<String, String> {
+    let root = saving_folder(&app)?;
+    let folder = folder.unwrap_or_else(|| vault::new_memo_folder(&root));
+    let mut dir = files::resolve(&root, &folder).map_err(|e| e.to_string())?;
+    // A file in the way: the memo must still go somewhere
+    if dir.is_file() {
+        dir = root.join(vault::DEFAULT_NEW_MEMOS);
+    }
+    store.new_path(&dir, &name).map(shown)
 }
 
 #[tauri::command(async)]
-fn memo_open(store: Memos, id: String) -> Result<Objects, String> {
-    store.open(&id)
+fn memo_open(app: AppHandle, store: Memos, id: String) -> Result<Objects, String> {
+    let objects = store.open(&id)?;
+    vault::set_last(&data(&app)?, &store.path(&id));
+    Ok(objects)
+}
+
+/// The memo that was open last on this device; without it, the one changed last.
+#[tauri::command(async)]
+fn memo_previous(app: AppHandle) -> Result<Option<String>, String> {
+    let data = data(&app)?;
+    let root = saving_folder(&app)?;
+    if let Some(last) = vault::last(&data) {
+        if Path::new(&last).starts_with(&root) {
+            return Ok(Some(last));
+        }
+    }
+    let listing = vault::list(&data, &root).map_err(|e| e.to_string())?;
+    Ok(listing.memos.into_iter().next().map(|m| m.id))
 }
 
 #[tauri::command(async)]
@@ -63,13 +134,22 @@ fn memo_check(store: Memos, id: String) -> Result<Option<Objects>, String> {
 }
 
 #[tauri::command(async)]
-fn memo_flush(store: Memos, id: String) -> Result<String, String> {
-    store.flush(&id).map(shown)
+fn memo_reload(store: Memos, id: String) -> Result<Objects, String> {
+    store.reload(&id)
 }
 
 #[tauri::command(async)]
-fn memo_close(store: Memos, id: String) -> Result<String, String> {
-    store.close(&id).map(shown)
+fn memo_flush(app: AppHandle, store: Memos, id: String) -> Result<String, String> {
+    let path = store.flush(&id)?;
+    vault::set_last(&data(&app)?, &path);
+    Ok(shown(path))
+}
+
+#[tauri::command(async)]
+fn memo_close(app: AppHandle, store: Memos, id: String) -> Result<String, String> {
+    let path = store.close(&id)?;
+    vault::set_last(&data(&app)?, &path);
+    Ok(shown(path))
 }
 
 #[tauri::command(async)]
@@ -92,14 +172,133 @@ fn folder_set(app: AppHandle, path: String) -> Result<(), String> {
     vault::set_folder(&data(&app)?, &path)
 }
 
+/// The system's folder picker. Only Android needs it from here; elsewhere the screen opens the dialog itself.
 #[tauri::command(async)]
-fn folder_vaults(app: AppHandle) -> Vec<String> {
-    vault::vaults(&app)
+fn folder_pick(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    return android::pick_folder(&app);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("unsupported".into())
+    }
 }
 
 #[tauri::command(async)]
-fn folder_browse(path: Option<String>) -> Result<vault::Browse, String> {
-    vault::browse(path.as_deref())
+fn new_folder_get(app: AppHandle) -> Result<String, String> {
+    Ok(vault::new_memo_folder(&saving_folder(&app)?))
+}
+
+#[tauri::command(async)]
+fn new_folder_set(app: AppHandle, folder: String) -> Result<(), String> {
+    let root = saving_folder(&app)?;
+    files::resolve(&root, &folder).map_err(|e| e.to_string())?;
+    vault::set_new_memo_folder(&root, &folder).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn item_create(app: AppHandle, parent: String, name: String) -> Result<String, String> {
+    files::new_folder(&saving_folder(&app)?, &parent, &name).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn item_rename(app: AppHandle, store: Memos, path: String, name: String) -> Result<String, String> {
+    let root = saving_folder(&app)?;
+    let new = files::rename(&root, &store, &path, &name).map_err(|e| e.to_string())?;
+    moved(&app, &root, &path, &new)?;
+    Ok(new)
+}
+
+fn moved(app: &AppHandle, root: &Path, from: &str, to: &str) -> Result<(), String> {
+    let at = |path| files::resolve(root, path).map_err(|e| e.to_string());
+    vault::moved_last(&data(app)?, &at(from)?, &at(to)?);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn item_move(app: AppHandle, store: Memos, path: String, folder: String) -> Result<String, String> {
+    let root = saving_folder(&app)?;
+    let new = files::move_into(&root, &store, &path, &folder).map_err(|e| e.to_string())?;
+    moved(&app, &root, &path, &new)?;
+    Ok(new)
+}
+
+#[tauri::command(async)]
+fn item_delete(app: AppHandle, store: Memos, path: String) -> Result<(), String> {
+    files::remove(&saving_folder(&app)?, &store, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn launch_take(app: AppHandle) -> Option<String> {
+    #[cfg(target_os = "android")]
+    return android::take_launch(&app);
+    #[cfg(desktop)]
+    app.state::<Launch>().lock().take()
+}
+
+/// Watch the open memo `memo`, or else the folder `folder` of the Vault, for changes made by others; with
+/// neither, nothing. False when there is no folder to watch yet.
+#[tauri::command(async)]
+fn watch(
+    app: AppHandle,
+    store: Memos,
+    watching: State<Watch>,
+    folder: Option<String>,
+    memo: Option<String>,
+) -> Result<bool, String> {
+    let (dir, file) = match (memo.as_deref(), folder.as_deref()) {
+        (Some(id), _) => {
+            let path = store.path(id);
+            let file = path.file_name().map(|n| n.to_owned());
+            (path.parent().map(Path::to_owned), file)
+        }
+        (None, Some(folder)) => {
+            let root = saving_folder(&app)?;
+            let dir = files::resolve(&root, folder).map_err(|e| e.to_string())?;
+            (Some(dir), None)
+        }
+        (None, None) => (None, None),
+    };
+    let dir = dir.filter(|d| d.is_dir());
+    let watched = dir.is_some();
+    let store = store.inner().clone();
+    watching
+        .set(dir.as_deref(), move |paths| match (&memo, &file) {
+            (Some(id), Some(file)) => {
+                if paths
+                    .iter()
+                    .any(|p| p.file_name() == Some(file.as_os_str()))
+                {
+                    if let Some(objects) = store.check(id) {
+                        tell(
+                            &app,
+                            Event::Reloaded {
+                                id: id.clone(),
+                                objects,
+                            },
+                        );
+                    }
+                }
+            }
+            _ => {
+                if paths.iter().any(|p| is_listed(p)) {
+                    if let Err(error) = app.emit("vault-changed", ()) {
+                        eprintln!("failed to tell of a change: {error}");
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(watched)
+}
+
+/// Whether a change at `path` can change what the list shows. A note written in Obsidian cannot; anything that
+/// is gone or is a folder can.
+fn is_listed(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    !name.starts_with('.') && (vault::is_memo(name) || !path.is_file())
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -144,12 +343,24 @@ fn keep_every_motion_event(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    jumplist::set_app_id(&context.config().identifier);
+
     let builder = tauri::Builder::default()
-        .with_single_instance()
+        .with_single_instance_args(|_app, _args| {
+            #[cfg(desktop)]
+            second_launch(_app, _args);
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             let journals = app.path().app_data_dir()?.join("journal");
             app.manage(Store::new(journals, move |event| tell(&handle, event)));
+            app.manage(Watch::default());
+            #[cfg(desktop)]
+            app.manage(Launch(std::sync::Mutex::new(asked(std::env::args()))));
+            #[cfg(windows)]
+            jumplist::set(app.config().identifier.clone(), SHORTCUTS);
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
                 keep_every_motion_event(&window)?;
@@ -161,25 +372,59 @@ pub fn run() {
             memos_list,
             memo_new,
             memo_open,
+            memo_previous,
             memo_change,
             memo_check,
+            memo_reload,
             memo_flush,
             memo_close,
             memo_read,
             thumb_save,
             folder_get,
             folder_set,
-            folder_vaults,
-            folder_browse,
+            folder_pick,
+            new_folder_get,
+            new_folder_set,
+            item_create,
+            item_rename,
+            item_move,
+            item_delete,
+            launch_take,
+            watch,
         ]);
 
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_dialog::init());
 
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_shizuku::init());
+    let builder = builder
+        .plugin(tauri_plugin_shizuku::init())
+        .plugin(android::init());
 
-    builder
-        .run(tauri::generate_context!())
-        .expect("failed to start Hastrok");
+    builder.run(context).expect("failed to start Hastrok");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::PathBuf};
+
+    /// An empty folder of its own for a test.
+    pub fn temporary(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("hastrok-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn reads_what_a_shortcut_asks_for() {
+        let line = |args: &[&str]| super::asked(args.iter().map(|a| a.to_string()));
+        assert_eq!(line(&["hastrok", "--new"]).as_deref(), Some("new"));
+        assert_eq!(
+            line(&["hastrok", "--previous"]).as_deref(),
+            Some("previous")
+        );
+        assert_eq!(line(&["hastrok"]), None);
+        assert_eq!(line(&["--new"]), None);
+    }
 }

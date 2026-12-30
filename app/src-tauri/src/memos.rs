@@ -173,6 +173,12 @@ fn replace(
     result
 }
 
+/// Write a small file as a whole: what is there stays until the new one is complete.
+pub fn write_file(path: &Path, data: &[u8]) -> io::Result<()> {
+    let temporary = prepare(path, data)?;
+    replace(&temporary, path, || Ok(true)).map(|_| ())
+}
+
 /// The name of a memo file without its ending.
 fn base_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -522,6 +528,64 @@ impl Store {
         Some(session.memo.objects())
     }
 
+    /// Where an open memo is saved.
+    pub fn path(&self, id: &str) -> PathBuf {
+        self.lock()
+            .get(id)
+            .map_or_else(|| PathBuf::from(id), |s| s.path.clone())
+    }
+
+    /// The objects of an open memo with what its file holds now, for the reload button.
+    pub fn reload(self: &Arc<Self>, id: &str) -> Result<Vec<Box<RawValue>>, String> {
+        // What is not written yet goes in first; on failure it stays on top of what is read below
+        let _ = self.flush(id);
+        let (path, written) = {
+            let mut sessions = self.lock();
+            let session = self.session(&mut sessions, id)?;
+            (session.path.clone(), session.seen.is_some())
+        };
+        match read(&path).map_err(|e| e.to_string())? {
+            Some(bytes) => match parse(&bytes) {
+                Ok(_) => {}
+                Err(Unreadable::Newer) => return Err("newer".into()),
+                Err(_) => return Err("unreadable".into()),
+            },
+            // A memo that was never written has no file to miss
+            None if written => return Err("missing".into()),
+            None => {}
+        }
+        self.check(id);
+        self.lock()
+            .get(id)
+            .map(|s| s.memo.objects())
+            .ok_or_else(|| "unreadable".into())
+    }
+
+    /// Whether everything at or below `path` is in its file. What is open there is then forgotten, so that it
+    /// can be moved or removed.
+    pub fn release(self: &Arc<Self>, path: &Path) -> bool {
+        self.recover();
+        let mut sessions = self.lock();
+        if sessions
+            .values()
+            .any(|s| s.path.starts_with(path) && (s.writing || !s.pending.is_empty()))
+        {
+            return false;
+        }
+        // A memo whose file cannot be read keeps its journal without being open
+        let left = fs::read_dir(&self.journals)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "jsonl"))
+            .filter_map(|e| Self::read_journal(&e.path()))
+            .any(|(header, changes)| !changes.is_empty() && header.path.starts_with(path));
+        if !left {
+            sessions.retain(|_, s| !s.path.starts_with(path));
+        }
+        !left
+    }
+
     /// Write what is in no file yet: what journals hold from before the app ended, and what could not be
     /// written when its memo was left.
     pub fn recover(self: &Arc<Self>) {
@@ -797,6 +861,40 @@ mod tests {
         f.store.close(&id).unwrap();
         assert!(fs::symlink_metadata(&id).unwrap().is_symlink());
         assert_eq!(Fixture::ids(&target), ["1"]);
+    }
+
+    #[test]
+    fn reloads_what_the_file_holds_now() {
+        let f = fixture("reload");
+        let id = f.id();
+        // Not written yet: there is nothing to miss
+        assert!(f.store.reload(&id).unwrap().is_empty());
+        f.add("1");
+        f.store.flush(&id).unwrap();
+        let text = fs::read_to_string(&id).unwrap();
+        fs::write(&id, text.replace("{\"id\":\"1\"}", "{\"id\":\"3\"}")).unwrap();
+        assert_eq!(f.store.reload(&id).unwrap().len(), 1);
+        assert_eq!(f.store.reload(&id).unwrap()[0].get(), "{\"id\":\"3\"}");
+        fs::write(&id, "all gone").unwrap();
+        assert_eq!(f.store.reload(&id).err().unwrap(), "unreadable");
+        fs::remove_file(&id).unwrap();
+        assert_eq!(f.store.reload(&id).err().unwrap(), "missing");
+    }
+
+    #[test]
+    fn keeps_a_memo_in_place_while_it_has_unwritten_lines() {
+        let f = fixture("release");
+        let id = f.id();
+        let dir = f.root.join("vault");
+        let temporary = hidden_beside(Path::new(&id));
+        fs::create_dir_all(&temporary).unwrap();
+        f.add("1");
+        assert!(!f.store.release(&dir));
+        // Elsewhere is not held back
+        assert!(f.store.release(&dir.join("other")));
+        fs::remove_dir(&temporary).unwrap();
+        assert!(f.store.close(&id).is_ok());
+        assert!(f.store.release(&dir));
     }
 
     #[test]

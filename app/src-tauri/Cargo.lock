@@ -1385,6 +1385,7 @@ version = "0.0.1"
 dependencies = [
  "gtk",
  "indexmap 2.15.0",
+ "notify",
  "serde",
  "serde_json",
  "tauri",
@@ -1392,6 +1393,7 @@ dependencies = [
  "tauri-kit",
  "tauri-plugin-dialog",
  "tauri-plugin-shizuku",
+ "windows",
 ]
 
 [[package]]
