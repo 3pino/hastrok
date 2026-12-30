@@ -23,10 +23,38 @@ fn open_native_pen(app: tauri::AppHandle, pressure: bool) -> Result<(), String> 
     }
 }
 
+/// GTK 3 merges the pen's motion events into one per frame before the web view sees them, which turns a
+/// fast line into long straight pieces. Without that the page gets every point (`getCoalescedEvents`).
+#[cfg(target_os = "linux")]
+fn keep_every_motion_event(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        use gtk::prelude::*;
+        let view = webview.inner();
+        if let Some(window) = view.window() {
+            window.set_event_compression(false);
+        }
+        view.connect_realize(|view| {
+            if let Some(window) = view.window() {
+                window.set_event_compression(false);
+            }
+        });
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .with_single_instance()
+        .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            {
+                use tauri::Manager;
+                if let Some(window) = _app.get_webview_window("main") {
+                    keep_every_motion_event(&window)?;
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             tauri_kit::commands::open_devtools,
             open_native_pen,
