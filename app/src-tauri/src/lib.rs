@@ -68,6 +68,7 @@ pub fn run() {
             store::memos_list,
             store::memo_load,
             store::memo_save,
+            store::memo_append,
             perf::perf_launch,
             perf::perf_memory,
             perf::measure_log,

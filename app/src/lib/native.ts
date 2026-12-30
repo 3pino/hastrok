@@ -11,8 +11,12 @@ export type Launch = { sinceStartMs: number; first: boolean };
 
 export const memos = {
   list: () => invoke<MemoInfo[]>('memos_list'),
-  load: (id: string) => invoke<string>('memo_load', { id }),
+  /** The memo as last saved whole, and the changes saved since. */
+  load: (id: string) => invoke<{ base: string; log: string }>('memo_load', { id }),
   save: (id: string, data: string, thumb: string | null) => invoke<void>('memo_save', { id, data, thumb }),
+  /** Add changes to a saved memo without writing the whole of it. */
+  append: (id: string, changes: string | null, thumb: string | null) =>
+    invoke<void>('memo_append', { id, changes, thumb }),
 };
 
 export const perf = {

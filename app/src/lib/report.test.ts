@@ -25,6 +25,7 @@ const write: WriteEntry = {
   handler: [0.2, 0.4],
   redraw: [3],
   frames: [],
+  sharp: [],
   memoStrokes: 62,
 };
 

@@ -25,10 +25,12 @@ export type WriteEntry = {
   rates: number[];
   /** Time spent in each pointer event, ms. */
   handler: number[];
-  /** Time of each full redraw, ms. */
+  /** Time spent on the picture of the finished lines in each frame, ms. */
   redraw: number[];
   /** Time between frames while moving or zooming, ms. */
   frames: number[];
+  /** Time from a move or zoom until the picture was sharp again, ms. */
+  sharp: number[];
   memoStrokes: number;
 };
 
