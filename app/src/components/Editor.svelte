@@ -115,6 +115,13 @@
     // Draw at once what fits in a frame, so that a small memo appears whole
     picture.work(camera(), base);
     compose();
+    // Draw on the other canvas too: WebKitGTK shows its old picture, stretched, until something is drawn there
+    const ctx = context(live);
+    clear(ctx);
+    if (drag?.kind === 'draw') {
+      setView(ctx, view, dpr);
+      drawSegments(ctx, drag.stroke, 0);
+    }
     schedule();
   }
 
