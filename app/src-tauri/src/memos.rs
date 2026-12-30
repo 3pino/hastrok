@@ -50,6 +50,8 @@ pub enum Event {
 struct Session {
     /// Where the memo is saved; the id is where it was opened from.
     path: PathBuf,
+    /// The saving folder the memo is in. Writing never makes it anew: see `write_once`.
+    root: Option<PathBuf>,
     memo: Memo,
     /// The hash of the file as this app last read or wrote it; `None` while there is no file.
     seen: Option<u64>,
@@ -66,6 +68,9 @@ struct Session {
 struct Header {
     id: String,
     path: PathBuf,
+    /// Not in the journals of earlier versions.
+    #[serde(default)]
+    root: Option<PathBuf>,
 }
 
 pub struct Store {
@@ -73,6 +78,8 @@ pub struct Store {
     sessions: Mutex<HashMap<String, Session>>,
     /// A write ended.
     written: Condvar,
+    /// The saving folder chosen now.
+    folder: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     notify: Box<dyn Fn(Event) + Send + Sync>,
 }
 
@@ -188,11 +195,16 @@ fn base_name(path: &Path) -> String {
 }
 
 impl Store {
-    pub fn new(journals: PathBuf, notify: impl Fn(Event) + Send + Sync + 'static) -> Arc<Store> {
+    pub fn new(
+        journals: PathBuf,
+        folder: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
+        notify: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Arc<Store> {
         Arc::new(Store {
             journals,
             sessions: Mutex::new(HashMap::new()),
             written: Condvar::new(),
+            folder: Box::new(folder),
             notify: Box::new(notify),
         })
     }
@@ -217,11 +229,18 @@ impl Store {
     }
 
     /// Write a memo's journal as a whole, so that its first line is never cut off.
-    fn write_journal(&self, id: &str, path: &Path, changes: &[Change]) -> io::Result<()> {
+    fn write_journal(
+        &self,
+        id: &str,
+        path: &Path,
+        root: Option<&Path>,
+        changes: &[Change],
+    ) -> io::Result<()> {
         let journal = self.journal_path(id);
         let mut text = serde_json::to_string(&Header {
             id: id.into(),
             path: path.into(),
+            root: root.map(Path::to_owned),
         })?;
         for change in changes {
             text.push('\n');
@@ -232,10 +251,10 @@ impl Store {
     }
 
     /// Put a change at the end of a memo's journal, on the disk before this returns.
-    fn log(&self, id: &str, path: &Path, change: &Change) -> io::Result<()> {
+    fn log(&self, id: &str, path: &Path, root: Option<&Path>, change: &Change) -> io::Result<()> {
         let journal = self.journal_path(id);
         if !journal.exists() {
-            self.write_journal(id, path, &[])?;
+            self.write_journal(id, path, root, &[])?;
         }
         // Each starts on a new line, so that one cut off does not spoil the next
         let mut line = String::from("\n");
@@ -246,9 +265,15 @@ impl Store {
     }
 
     /// Make the journal hold exactly `pending`.
-    fn rewrite_journal(&self, id: &str, path: &Path, pending: &[Change]) -> io::Result<()> {
+    fn rewrite_journal(
+        &self,
+        id: &str,
+        path: &Path,
+        root: Option<&Path>,
+        pending: &[Change],
+    ) -> io::Result<()> {
         if !pending.is_empty() {
-            return self.write_journal(id, path, pending);
+            return self.write_journal(id, path, root, pending);
         }
         match fs::remove_file(self.journal_path(id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -280,10 +305,11 @@ impl Store {
 
     fn load(&self, sessions: &HashMap<String, Session>, id: &str) -> Result<Session, String> {
         let journal = Self::read_journal(&self.journal_path(id));
-        let (mut path, pending) = match journal {
-            Some((header, changes)) => (header.path, changes),
-            None => (PathBuf::from(id), Vec::new()),
+        let (mut path, root, pending) = match journal {
+            Some((header, changes)) => (header.path, header.root, changes),
+            None => (PathBuf::from(id), None, Vec::new()),
         };
+        let root = root.or_else(|| (self.folder)().filter(|folder| path.starts_with(folder)));
         let content = read(&path).map_err(|e| e.to_string())?;
         let mut seen = content.as_deref().map(hash);
         let mut memo = match content.as_deref().map(parse) {
@@ -307,6 +333,7 @@ impl Store {
         }
         Ok(Session {
             path,
+            root,
             memo,
             seen,
             pending,
@@ -346,7 +373,7 @@ impl Store {
         let mut sessions = self.lock();
         let session = self.session(&mut sessions, id)?;
         session.held = true;
-        self.log(id, &session.path, &change)
+        self.log(id, &session.path, session.root.as_deref(), &change)
             .map_err(|e| e.to_string())?;
         session.memo.apply(&change);
         session.pending.push(change);
@@ -385,9 +412,18 @@ impl Store {
 
     /// Write a memo's file once. True when there is more to write.
     fn write_once(&self, id: &str) -> io::Result<bool> {
-        let Some(path) = self.lock().get(id).map(|s| s.path.clone()) else {
+        let at = |s: &Session| (s.path.clone(), s.root.clone());
+        let Some((path, root)) = self.lock().get(id).map(at) else {
             return Ok(false);
         };
+        // A saving folder that was renamed or unplugged is not made anew: the memo would be alone in a folder that
+        // nothing syncs, and look saved. The lines stay in the journal until the folder is back
+        if root.is_some_and(|root| !root.is_dir()) {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the saving folder is not there",
+            ));
+        }
         let current = read(&path)?;
         let mut event = None;
         let (path, text, expected, count) = {
@@ -414,7 +450,8 @@ impl Store {
                         let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
                         let to = self.free_path(&sessions, &dir, &base_name(&path));
                         if let Some(session) = sessions.get_mut(id) {
-                            self.rewrite_journal(id, &to, &session.pending)?;
+                            let root = session.root.as_deref();
+                            self.rewrite_journal(id, &to, root, &session.pending)?;
                             session.path = to.clone();
                             session.seen = None;
                         }
@@ -460,7 +497,8 @@ impl Store {
             };
             session.seen = Some(hash(text.as_bytes()));
             session.pending.drain(..count);
-            self.rewrite_journal(id, &session.path, &session.pending)?;
+            let root = session.root.as_deref();
+            self.rewrite_journal(id, &session.path, root, &session.pending)?;
             session.writing = !session.pending.is_empty();
             (session.writing, std::mem::take(&mut session.failed))
         };
@@ -539,11 +577,15 @@ impl Store {
     pub fn reload(self: &Arc<Self>, id: &str) -> Result<Vec<Box<RawValue>>, String> {
         // What is not written yet goes in first; on failure it stays on top of what is read below
         let _ = self.flush(id);
-        let (path, written) = {
+        let (path, root, written) = {
             let mut sessions = self.lock();
             let session = self.session(&mut sessions, id)?;
-            (session.path.clone(), session.seen.is_some())
+            let root = session.root.clone();
+            (session.path.clone(), root, session.seen.is_some())
         };
+        if root.is_some_and(|root| !root.is_dir()) {
+            return Err("folder".into());
+        }
         match read(&path).map_err(|e| e.to_string())? {
             Some(bytes) => match parse(&bytes) {
                 Ok(_) => {}
@@ -646,9 +688,15 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let (send, events) = channel();
-        let store = Store::new(root.join("journal"), move |event| {
-            let _ = send.send(event);
-        });
+        let folder = root.join("vault");
+        fs::create_dir_all(&folder).unwrap();
+        let store = Store::new(
+            root.join("journal"),
+            move || Some(folder.clone()),
+            move |event| {
+                let _ = send.send(event);
+            },
+        );
         Fixture {
             root,
             store,
@@ -793,7 +841,7 @@ mod tests {
         let id = f.id();
         // The app was killed after the journal and before the file
         let change = serde_json::from_str(r#"{"add":[{"object":{"id":"1"}}]}"#).unwrap();
-        f.store.log(&id, Path::new(&id), &change).unwrap();
+        f.store.log(&id, Path::new(&id), None, &change).unwrap();
         // And in the middle of a later change, in the middle of a character
         let mut journal = fs::OpenOptions::new()
             .append(true)
@@ -892,9 +940,38 @@ mod tests {
         assert!(!f.store.release(&dir));
         // Elsewhere is not held back
         assert!(f.store.release(&dir.join("other")));
+        // Until the write has failed, or it may succeed once the way is clear
+        assert!(f.store.flush(&id).is_err());
         fs::remove_dir(&temporary).unwrap();
         assert!(f.store.close(&id).is_ok());
         assert!(f.store.release(&dir));
+    }
+
+    #[test]
+    fn does_not_make_a_saving_folder_that_is_gone() {
+        let f = fixture("gone");
+        let id = f.id();
+        let vault = f.root.join("vault");
+        let away = f.root.join("renamed");
+        f.store.open(&id).unwrap();
+        f.add("1");
+        f.store.flush(&id).unwrap();
+        fs::rename(&vault, &away).unwrap();
+        f.add("2");
+        assert!(f.store.close(&id).is_err());
+        assert_eq!(f.store.reload(&id).err().unwrap(), "folder");
+        f.store.recover();
+        assert!(!vault.exists());
+        assert_eq!(f.journals(), 1);
+        // And after the app was ended meanwhile
+        let folder = away.clone();
+        let store = Store::new(f.root.join("journal"), move || Some(folder.clone()), |_| {});
+        store.recover();
+        assert!(!vault.exists());
+        fs::rename(&away, &vault).unwrap();
+        store.recover();
+        assert_eq!(Fixture::ids(Path::new(&id)), ["1", "2"]);
+        assert_eq!(f.journals(), 0);
     }
 
     #[test]

@@ -62,7 +62,8 @@
     try {
       show(id, fromObjects(await memos.open(id)));
     } catch (e) {
-      error = e === 'newer' ? '新しい版の Hastrok が必要です' : 'このメモは読めません';
+      if (e === 'folder') error = '保存先を開けません';
+      else error = e === 'newer' ? '新しい版の Hastrok が必要です' : 'このメモは読めません';
     }
   }
 

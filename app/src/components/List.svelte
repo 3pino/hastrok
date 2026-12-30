@@ -54,6 +54,7 @@
     name: '使えない名前です',
     other: '他のファイルがあるため、できません',
     unsaved: '保存していない線があります',
+    folder: '保存先を開けません',
   };
 
   let listing = $state<Listing | null>(null);

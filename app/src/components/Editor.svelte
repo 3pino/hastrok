@@ -270,6 +270,7 @@
     newer: '新しい版の Hastrok が必要です',
     unreadable: 'このメモは読めません',
     missing: 'ファイルがありません',
+    folder: '保存先を開けません',
   };
 
   /** Read the file again, for what was written on another device. */

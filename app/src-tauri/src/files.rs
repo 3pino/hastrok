@@ -95,17 +95,74 @@ fn check_name(name: &str) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Whether `dir` has something called `name`, other than `but`. Case is not told apart, as Windows and Android
-/// do not.
+/// Whether `dir` has something called `name`, other than `but`: what a move to that name would write over.
+/// Case is not told apart, as Windows and Android do not. The file system is asked too: Android's shared storage
+/// also takes the two ways to write kana with a voicing mark, one character or two, for one name.
 fn taken(dir: &Path, name: &str, but: &Path) -> io::Result<bool> {
-    let name = name.to_lowercase();
+    let lower = name.to_lowercase();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        if entry.file_name().to_string_lossy().to_lowercase() == name && entry.path() != but {
+        if entry.file_name().to_string_lossy().to_lowercase() == lower && entry.path() != but {
             return Ok(true);
         }
     }
-    Ok(false)
+    let there = dir.join(name);
+    match fs::symlink_metadata(&there) {
+        Ok(_) => Ok(!same(&there, but)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether the two paths lead to one item.
+#[cfg(unix)]
+fn same(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same(a: &Path, b: &Path) -> bool {
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// The first of `name`, `name 1`, `name 2`, ... that `dir` has nothing of. A memo's number goes before its ending.
+fn free_name(dir: &Path, name: &str, folder: bool) -> io::Result<String> {
+    let (stem, ending) = match [SUFFIX, ".md"].iter().find(|e| name.ends_with(*e)) {
+        Some(ending) if !folder => name.split_at(name.len() - ending.len()),
+        _ => (name, ""),
+    };
+    let mut free = name.to_owned();
+    let mut n = 1;
+    while taken(dir, &free, Path::new(""))? {
+        free = format!("{stem} {n}{ending}");
+        n += 1;
+    }
+    Ok(free)
+}
+
+/// Give `from` the path `to`. Where the file system takes both names for one (a change of case only), a plain
+/// rename does nothing, so it goes by way of a third name, one that is listed if the app ends between the two.
+fn put(from: &Path, to: &Path, folder: bool) -> Result<(), Refused> {
+    if from == to || !same(from, to) {
+        fs::rename(from, to)?;
+        return Ok(());
+    }
+    let dir = from.parent().ok_or(Refused::Name)?;
+    let name = from
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Refused::Name)?;
+    let way = dir.join(free_name(dir, name, folder)?);
+    fs::rename(from, &way)?;
+    if let Err(error) = fs::rename(&way, to) {
+        let _ = fs::rename(&way, from);
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 /// Whether nothing but memos and folders of memos is in `dir`. What cannot be looked into counts as something else.
@@ -170,12 +227,18 @@ pub fn new_folder(root: &Path, parent: &str, name: &str) -> Result<String, Refus
 }
 
 /// Move `from` to `to`, both inside `root`. The folder for new memos goes along when it is moved.
-fn relocate(root: &Path, store: &Arc<Store>, from: &Path, to: &Path) -> Result<String, Refused> {
+fn relocate(
+    root: &Path,
+    store: &Arc<Store>,
+    from: &Path,
+    to: &Path,
+    folder: bool,
+) -> Result<String, Refused> {
     if !store.release(from) {
         return Err(Refused::Unsaved);
     }
     let chosen = new_memo_folder(root);
-    fs::rename(from, to)?;
+    put(from, to, folder)?;
     let (old, new) = (relative(root, from), relative(root, to));
     let moved = if chosen == old {
         Some(new.clone())
@@ -206,7 +269,7 @@ pub fn rename(root: &Path, store: &Arc<Store>, path: &str, name: &str) -> Result
     if taken(dir, &file, &from)? {
         return Err(Refused::Exists);
     }
-    relocate(root, store, &from, &dir.join(file))
+    relocate(root, store, &from, &dir.join(file), folder)
 }
 
 /// Move the memo or folder at `path` into the folder `into`. Returns its new path.
@@ -216,7 +279,7 @@ pub fn move_into(
     path: &str,
     into: &str,
 ) -> Result<String, Refused> {
-    let (from, _) = item(root, path)?;
+    let (from, folder) = item(root, path)?;
     let dir = resolve(root, into)?;
     if from.parent() == Some(&dir) {
         return Ok(path.into());
@@ -235,7 +298,7 @@ pub fn move_into(
     if taken(&dir, name, &from)? {
         return Err(Refused::Exists);
     }
-    relocate(root, store, &from, &dir.join(name))
+    relocate(root, store, &from, &dir.join(name), folder)
 }
 
 /// Move the memo or folder at `path` to the Vault's trash.
@@ -250,18 +313,8 @@ pub fn remove(root: &Path, store: &Arc<Store>, path: &str) -> Result<(), Refused
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or(Refused::Name)?;
-    // What was removed before keeps its name: the number goes before the ending
-    let (stem, ending) = match [SUFFIX, ".md"].iter().find(|e| name.ends_with(*e)) {
-        Some(ending) if !folder => name.split_at(name.len() - ending.len()),
-        _ => (name, ""),
-    };
-    let mut free = name.to_owned();
-    let mut n = 1;
-    while taken(&trash, &free, Path::new(""))? {
-        free = format!("{stem} {n}{ending}");
-        n += 1;
-    }
-    fs::rename(&from, trash.join(free))?;
+    // What was removed before keeps its name
+    fs::rename(&from, trash.join(free_name(&trash, name, folder)?))?;
     Ok(())
 }
 
@@ -279,7 +332,8 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, *file).unwrap();
         }
-        let store = Store::new(root.join("journal"), |_| {});
+        let folder = vault.clone();
+        let store = Store::new(root.join("journal"), move || Some(folder.clone()), |_| {});
         (vault, store)
     }
 

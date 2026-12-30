@@ -67,10 +67,9 @@ fn data(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
+/// The saving folder, which must be there: nothing makes it anew.
 fn saving_folder(app: &AppHandle) -> Result<PathBuf, String> {
-    vault::folder(&data(app)?)
-        .map(PathBuf::from)
-        .ok_or_else(|| "no folder is chosen".into())
+    vault::existing_folder(&data(app)?)
 }
 
 fn shown(path: PathBuf) -> String {
@@ -104,6 +103,8 @@ fn memo_new(
 
 #[tauri::command(async)]
 fn memo_open(app: AppHandle, store: Memos, id: String) -> Result<Objects, String> {
+    // Without the folder the memo would look empty
+    saving_folder(&app)?;
     let objects = store.open(&id)?;
     vault::set_last(&data(&app)?, &store.path(&id));
     Ok(objects)
@@ -357,8 +358,12 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
-            let journals = app.path().app_data_dir()?.join("journal");
-            app.manage(Store::new(journals, move |event| tell(&handle, event)));
+            let data = app.path().app_data_dir()?;
+            app.manage(Store::new(
+                data.join("journal"),
+                move || vault::folder(&data).map(PathBuf::from),
+                move |event| tell(&handle, event),
+            ));
             app.manage(Watch::default());
             #[cfg(desktop)]
             app.manage(Launch(std::sync::Mutex::new(asked(std::env::args()))));

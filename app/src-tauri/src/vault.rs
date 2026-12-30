@@ -120,6 +120,17 @@ pub fn folder(data: &Path) -> Option<String> {
     settings(data).folder
 }
 
+/// The saving folder, if it is there. One that was renamed or unplugged must not be made anew by what is saved
+/// after that: the screen is told `folder`.
+pub fn existing_folder(data: &Path) -> Result<PathBuf, String> {
+    let path = PathBuf::from(folder(data).ok_or("no folder is chosen")?);
+    if path.is_dir() {
+        Ok(path)
+    } else {
+        Err("folder".into())
+    }
+}
+
 pub fn set_folder(data: &Path, path: &str) -> Result<(), String> {
     fs::read_dir(path).map_err(|e| e.to_string())?;
     let settings = Settings {
@@ -311,6 +322,7 @@ mod tests {
         fs::write(vault.join("other.md"), "x").unwrap();
         set_folder(&data, &vault.to_string_lossy()).unwrap();
         assert_eq!(folder(&data), Some(vault.to_string_lossy().into_owned()));
+        assert_eq!(existing_folder(&data).unwrap(), vault);
         let memos = list(&data, &vault).unwrap().memos;
         assert_eq!(memos.len(), 1);
         assert_eq!(
@@ -331,6 +343,8 @@ mod tests {
         fs::write(&memos[0].id, "changed").unwrap();
         assert_eq!(list(&data, &vault).unwrap().memos[0].thumb, None);
         assert!(list(&data, &root.join("missing")).is_err());
+        fs::rename(&vault, root.join("renamed")).unwrap();
+        assert_eq!(existing_folder(&data).unwrap_err(), "folder");
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -342,7 +356,8 @@ mod tests {
         fs::create_dir_all(&data).unwrap();
         fs::write(data.join("settings.json"), r#"{"folder":"f"}"#).unwrap();
         assert_eq!(last(&data), None);
-        let memo = dir.join("a/m.hastrok.md");
+        // A part at a time, so that Windows writes them with its own separator only
+        let memo = dir.join("a").join("m.hastrok.md");
         set_last(&data, &memo);
         assert_eq!(last(&data), None);
         fs::create_dir_all(dir.join("a")).unwrap();
@@ -352,7 +367,7 @@ mod tests {
         fs::rename(dir.join("a"), dir.join("b")).unwrap();
         assert_eq!(last(&data), None);
         moved_last(&data, &dir.join("a"), &dir.join("b"));
-        let moved = dir.join("b/m.hastrok.md");
+        let moved = dir.join("b").join("m.hastrok.md");
         assert_eq!(last(&data), Some(moved.to_string_lossy().into_owned()));
         fs::rename(&moved, dir.join("c.hastrok.md")).unwrap();
         moved_last(&data, &moved, &dir.join("c.hastrok.md"));
