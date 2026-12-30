@@ -344,7 +344,8 @@ unsafe fn pointed(window: HWND, message: u32, pointer: u32) -> bool {
         return false;
     }
     let (_, found) = samples(window, pointer);
-    for each in &found {
+    // The pen reports no pressure as it leaves the screen: not a point of the line
+    for each in found.iter().filter(|s| s.pressure != Some(0.0)) {
         add(window, pointer, *each);
     }
     if message == WM_POINTERUP {
