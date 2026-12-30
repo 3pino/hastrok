@@ -1,9 +1,13 @@
 package dev.hastrok.ink
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -78,6 +82,20 @@ class InkPlugin(private val activity: Activity) : Plugin(activity), InProgressSt
         val result = JSObject()
         result.put("sinceStartMs", SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
         invoke.resolve(result)
+    }
+
+    /** Android's page where the user allows the access to all files, for when Shizuku cannot grant it. */
+    @Command
+    fun allFilesPage(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:${activity.packageName}"),
+                ),
+            )
+        }
+        invoke.resolve()
     }
 
     @Command

@@ -32,7 +32,17 @@ export type WriteEntry = {
   memoStrokes: number;
 };
 
-export type Entry = LaunchEntry | OpenEntry | WriteEntry;
+/** The lines written in the plain GTK window (Linux), one entry each time it is closed. */
+export type GtkEntry = {
+  type: 'gtk';
+  source: string;
+  lines: number;
+  pressureMin: number | null;
+  pressureMax: number;
+  rates: number[];
+};
+
+export type Entry = LaunchEntry | OpenEntry | WriteEntry | GtkEntry;
 
 export function parseEntries(log: string): Entry[] {
   const entries: Entry[] = [];
@@ -86,6 +96,18 @@ export function report(entries: Entry[]): string {
     if (redraw.count) out.push(`  再描画: 中央 ${redraw.median} ms / 最大 ${redraw.max} ms`);
     if (frames.count) out.push(`  移動中の間隔: 中央 ${frames.median} ms / 95% ${frames.p95} ms`);
     out.push(`  メモの線の数: 最大 ${Math.max(...w.map((e) => e.memoStrokes))}`);
+  }
+  const gtk = entries.filter((e): e is GtkEntry => e.type === 'gtk');
+  if (gtk.length > 0) {
+    const rate = summarize(gtk.flatMap((e) => e.rates));
+    const sources = [...new Set(gtk.map((e) => e.source))].join('・');
+    const pressed = gtk.filter((e) => e.pressureMin !== null);
+    const pressure = pressed.length
+      ? `${Math.min(...pressed.map((e) => e.pressureMin!))}〜${Math.max(...pressed.map((e) => e.pressureMax))}`
+      : 'なし';
+    out.push(`[Linux のネイティブの線] 線 ${gtk.reduce((n, e) => n + e.lines, 0)} 本`);
+    out.push(`  入力: ${sources}、筆圧 ${pressure}`);
+    if (rate.count) out.push(`  受信: 中央 ${rate.median} 回/秒`);
   }
   return out.join('\n');
 }

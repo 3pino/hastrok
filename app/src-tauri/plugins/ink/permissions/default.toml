@@ -1,5 +1,5 @@
 "$schema" = "schemas/schema.json"
 
 [default]
-description = "Allows the native pen and the start time"
-permissions = ["allow-configure", "allow-remove", "allow-started"]
+description = "Allows the native pen, the start time and the page for the access to all files"
+permissions = ["allow-all-files-page", "allow-configure", "allow-remove", "allow-started"]

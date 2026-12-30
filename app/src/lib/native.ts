@@ -51,6 +51,8 @@ export const ink = {
   configure: (config: InkConfig) => invoke<void>('plugin:ink|configure', config),
   remove: (token: number) => invoke<void>('plugin:ink|remove', { token }),
   started: () => invoke<{ sinceStartMs: number }>('plugin:ink|started'),
+  /** Android's page where the user allows the access to all files. */
+  allFilesPage: () => invoke<void>('plugin:ink|all_files_page'),
 };
 
 type ShizukuCheck = { state: string; items: { id: string; ok: boolean; error: string | null }[] };
