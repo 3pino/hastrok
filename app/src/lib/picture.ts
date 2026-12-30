@@ -19,7 +19,8 @@ type Size = { width: number; height: number };
 type Job = { canvas: HTMLCanvasElement; next: number };
 /** `done` is shown; `job` is the drawing that will replace it. */
 type Tile = { tx: number; ty: number; done: HTMLCanvasElement | null; job: Job | null };
-type Layer = { scale: number; tiles: Map<string, Tile> };
+/** `whole` once it has covered the screen. */
+type Layer = { scale: number; tiles: Map<string, Tile>; whole: boolean };
 
 function newJob(): Job {
   const canvas = document.createElement('canvas');
@@ -71,7 +72,7 @@ export class LinePicture {
   private strokes: Stroke[];
   /** The tiles of the zoom being shown. */
   private layer: Layer | null = null;
-  /** Those of the zoom before, shown scaled while the new ones are being drawn. */
+  /** Those of the last zoom that covered the screen, shown scaled while the new ones are being drawn. */
   private older: Layer | null = null;
   /** Lines added while the picture was incomplete, drawn on top until it is complete. */
   private fresh: Stroke[] = [];
@@ -110,11 +111,13 @@ export class LinePicture {
         this.lastScale = camera.scale;
         return true;
       }
-      if ([...this.layer.tiles.values()].some((t) => t.done)) this.older = this.layer;
+      // One left unfinished does not take the place of one that covers more of the screen
+      if (this.layer.whole || !this.older) this.older = this.layer;
       this.layer = null;
     }
     this.lastScale = camera.scale;
-    this.layer ??= { scale: camera.scale, tiles: new Map() };
+    this.layer ??= { scale: camera.scale, tiles: new Map(), whole: false };
+    this.forget(camera, screen);
     let left = this.budget;
     for (const [tx, ty] of onScreen(camera, screen)) {
       const key = `${tx},${ty}`;
@@ -128,9 +131,9 @@ export class LinePicture {
       left = this.draw(tile, this.layer.scale, left);
       if (left <= 0) return true;
     }
+    this.layer.whole = true;
     this.older = null;
     this.fresh = [];
-    this.forget(camera, screen);
     return false;
   }
 
