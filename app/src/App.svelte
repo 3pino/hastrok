@@ -189,6 +189,7 @@
       onnew={() => void create(path || null)}
       onprevious={() => void previous()}
       onsettings={() => (choosing = true)}
+      onreload={() => (error = '')}
     />
   </div>
 {/if}

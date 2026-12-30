@@ -27,6 +27,7 @@
     onnew,
     onprevious,
     onsettings,
+    onreload,
   }: {
     /** The folder shown, inside the saving folder. */
     path: string;
@@ -39,6 +40,8 @@
     onnew: () => void;
     onprevious: () => void;
     onsettings: () => void;
+    /** The list is read again because the user asked. */
+    onreload: () => void;
   } = $props();
 
   /** A folder or a memo, by its path inside the saving folder. */
@@ -121,6 +124,7 @@
 
   async function reload() {
     reloading = true;
+    onreload();
     const before = signature();
     await load();
     notice = !message && signature() === before ? '受信した変更はありません' : '';
