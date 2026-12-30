@@ -167,7 +167,7 @@ fn from_obsidian_config(json: &str) -> Vec<PathBuf> {
             Some(((open, used), path))
         })
         .collect();
-    vaults.sort_by(|a, b| b.0.cmp(&a.0));
+    vaults.sort_by_key(|(order, _)| std::cmp::Reverse(*order));
     vaults.into_iter().map(|(_, path)| path).collect()
 }
 
