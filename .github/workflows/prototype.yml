@@ -1,4 +1,4 @@
-# The trial build of the first step of the plan: optimized builds under their own app id, to try on real devices.
+# The trial build before the beta: optimized builds under their own app id, to try on real devices.
 # A tag prototype-N publishes a pre-release with the .deb, the Windows installer and the APK; a manual run keeps
 # them as artifacts.
 name: Prototype

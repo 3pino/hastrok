@@ -1,160 +1,149 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
-  import { applyChanges, type Stroke } from '../lib/model';
+  import { onMount } from 'svelte';
+  import Button from '@3pino/ui-kit-web/Button.svelte';
+  import Page from '@3pino/ui-kit-web/Page.svelte';
+  import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
+  import { fromObjects } from '../lib/format';
+  import { memos, type MemoInfo } from '../lib/native';
   import { thumbnail } from '../lib/render';
-  import { sampleStrokes } from '../lib/sample';
-  import { allFiles, ink, isAndroid, isLinux, isWindows, memos, openNativePen, perf, vault, type MemoInfo } from '../lib/native';
-  import { parseEntries, report } from '../lib/report';
+  import type { Stroke } from '../lib/model';
 
-  let { onopen }: { onopen: (id: string, strokes: Stroke[], openedAt: number) => void } = $props();
+  let {
+    error,
+    onopen,
+    onfolder,
+  }: {
+    /** What went wrong while leaving the last memo. */
+    error: string;
+    onopen: (id: string, strokes: Stroke[]) => void;
+    onfolder: () => void;
+  } = $props();
 
-  let list = $state<MemoInfo[]>([]);
-  let grid = $state<HTMLDivElement>();
-  let needsAccess = $state(false);
-  let launchText = $state('');
-  let vaultText = $state('');
-  let vaultPath = $state('');
-  let memoryText = $state('');
+  let list = $state<MemoInfo[] | null>(null);
   let message = $state('');
+  let alive = true;
+  let loading = false;
 
-  const newId = () => new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 17);
-
-  /** Memos to fill the list with on the first run, so that opening it costs what a used list would. */
-  async function makeSamples() {
-    for (let n = 1; n <= 40; n++) {
-      const strokes = sampleStrokes(60, n, 40, 40, 10);
-      await memos.save(`sample-${String(n).padStart(2, '0')}`, JSON.stringify({ strokes }), thumbnail(strokes));
-    }
+  /** A date and a time, as a file name can hold them on every system. */
+  function newName(): string {
+    const d = new Date();
+    const two = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
   }
 
-  async function painted() {
-    await tick();
-    await Promise.all([...(grid?.querySelectorAll('img') ?? [])].map((img) => img.decode().catch(() => {})));
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  async function create() {
+    try {
+      onopen(await memos.create(newName()), []);
+    } catch {
+      message = '保存先を開けません';
+    }
   }
 
   async function open(id: string) {
-    const openedAt = performance.now();
-    const { base, log } = await memos.load(id);
-    onopen(id, applyChanges(JSON.parse(base).strokes, log), openedAt);
-  }
-
-  async function scanVault() {
-    needsAccess = !(await allFiles.granted().catch(() => false));
-    if (needsAccess) return null;
-    const path = await vault.find();
-    if (!path) {
-      vaultText = 'Vault が見つかりません';
-      return null;
+    try {
+      onopen(id, fromObjects(await memos.open(id)));
+    } catch (e) {
+      message = e === 'newer' ? '新しい版の Hastrok が必要です' : 'このメモは読めません';
     }
-    vaultPath = path;
-    vaultText = 'Vault を確認中';
-    const scan = await vault.scan(path);
-    vaultText = `Vault: ${scan.files} ファイル・メモ ${scan.memos} 件・${scan.ms} ms`;
-    return scan;
   }
 
-  async function grant() {
-    // Through Shizuku when it is running, else on Android's own page; `shown` searches when the user is back
-    const refused = await allFiles.fix().catch(String);
-    if (refused) await ink.allFilesPage();
-    else await scanVault();
+  /** Pictures for the memos that came from elsewhere, one after another so that the list stays usable. */
+  async function makePictures() {
+    for (const memo of list ?? []) {
+      if (!alive) return;
+      if (memo.thumb) continue;
+      try {
+        const strokes = fromObjects(await memos.read(memo.id));
+        if (strokes.length === 0) continue;
+        memo.thumb = thumbnail(strokes);
+        await memos.saveThumb(memo.id, memo.thumb);
+      } catch {
+        // Shown without a picture
+      }
+    }
   }
 
-  function shown() {
-    if (document.visibilityState === 'visible' && needsAccess) void scanVault();
-  }
-
-  async function copy() {
-    await navigator.clipboard.writeText(report(parseEntries(await perf.read())));
-    message = 'コピーしました';
+  async function load() {
+    if (loading) return;
+    loading = true;
+    try {
+      list = await memos.list();
+      message = '';
+      await makePictures();
+    } catch {
+      message = '保存先を開けません';
+    } finally {
+      loading = false;
+    }
   }
 
   onMount(() => {
-    void (async () => {
-      list = await memos.list();
-      const firstRun = list.length === 0;
-      if (firstRun) {
-        await makeSamples();
-        list = await memos.list();
-      }
-      await painted();
-      const launch = await perf.launch();
-      if (launch.first) launchText = `起動 ${Math.round(launch.sinceStartMs)} ms`;
-      const scan = await scanVault();
-      const memory = await perf.memory();
-      const memoryMb = Math.round(memory.kb / 1024);
-      memoryText = `メモリ ${memoryMb} MB`;
-      if (launch.first) {
-        await perf.log({
-          type: 'launch',
-          first: true,
-          firstRun,
-          listMs: Math.round(launch.sinceStartMs),
-          memoryMb,
-          processes: memory.processes,
-          vault: scan,
-          screen: `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`,
-          agent: navigator.userAgent,
-        });
-      }
-    })().catch((error) => (message = String(error)));
+    void load();
+    // Memos written on another device appear when the app is back in front
+    const refresh = () => document.visibilityState === 'visible' && void load();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
   });
 </script>
 
-<svelte:document onvisibilitychange={shown} />
-
-<div class="screen">
-  <div class="bar">
-    <strong>Hastrok 試作</strong>
-    <span class="spacer"></span>
-    {#if isLinux || isWindows}
-      <button class="btn" onclick={() => void openNativePen(true)}>ネイティブの線</button>
-    {/if}
-    <button class="btn" onclick={copy}>結果をコピー</button>
-    <button class="btn" disabled={list.length === 0} onclick={() => open(list[0].id)}>前回のメモ</button>
-    <button class="btn primary" onclick={() => onopen(newId(), [], performance.now())}>新しい白紙</button>
-  </div>
-  <div class="grid" bind:this={grid}>
-    {#each list as memo (memo.id)}
-      <button class="memo" onclick={() => open(memo.id)} aria-label={memo.id}>
-        {#if memo.thumb}<img src={memo.thumb} alt="" />{/if}
-      </button>
-    {/each}
-  </div>
-  <div class="status">
-    {#if isAndroid && needsAccess}
-      <button class="btn" onclick={grant}>ファイルの許可</button>
-    {/if}
-    <span>{launchText}</span>
-    <span title={vaultPath}>{vaultText}</span>
-    <span>{memoryText}</span>
-    <span>{message}</span>
-  </div>
-</div>
+<Page title="Hastrok" class="memo-list">
+  {#snippet actions()}
+    <Button onclick={onfolder}>保存先</Button>
+    <Button disabled={!list?.length} onclick={() => list && void open(list[0].id)}>前回のメモ</Button>
+    <Button variant="primary" onclick={create}>新しい白紙</Button>
+  {/snippet}
+  {#if error || message}<StatusLine kind="error">{error || message}</StatusLine>{/if}
+  {#if list === null && !message}
+    <StatusLine busy>読み込み中</StatusLine>
+  {:else}
+    <div class="grid">
+      {#each list ?? [] as memo (memo.id)}
+        <button class="memo" onclick={() => open(memo.id)}>
+          <span class="picture">{#if memo.thumb}<img src={memo.thumb} alt="" />{/if}</span>
+          <span class="name">{memo.name}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+</Page>
 
 <style>
+  /* Cards use the whole width, unlike the rows of a settings page */
+  :global(.memo-list .page-inner) {
+    max-width: none;
+  }
+
   .grid {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    align-content: start;
-    /* The cards clip their picture, so without this their rows are squeezed into the height of the list */
-    grid-auto-rows: max-content;
     gap: var(--space-6);
-    padding: var(--space-6);
   }
 
   .memo {
-    aspect-ratio: 3 / 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
     padding: 0;
+    background: none;
+    border: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .picture {
+    display: block;
+    aspect-ratio: 3 / 2;
     overflow: hidden;
     background: var(--paper);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    cursor: pointer;
   }
 
   img {
@@ -164,14 +153,11 @@
     object-fit: contain;
   }
 
-  .status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-6);
-    padding: var(--space-3) var(--space-4);
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--fs-sm);
     color: var(--text-muted);
-    border-top: 1px solid var(--border);
   }
 </style>

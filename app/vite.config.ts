@@ -7,6 +7,8 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
+  // Shipped as source
+  optimizeDeps: { exclude: ['@3pino/ui-kit-web', '@3pino/app-kit-web'] },
   server: {
     port: 5213,
     strictPort: true,
@@ -19,5 +21,6 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    server: { deps: { inline: [/@3pino\/app-kit-web/] } },
   },
 });

@@ -2,7 +2,7 @@
 // again, and tiles that are missing are drawn a little in each frame, so that the screen stays responsive
 // however many lines there are.
 
-import { bounds, overlaps, pointCount, type Box, type Stroke } from './model';
+import { bounds, overlaps, pointCount, union, type Box, type Stroke } from './model';
 import { detailLevel, drawStrokes } from './render';
 
 /** The side of a tile, device px. */
@@ -150,12 +150,7 @@ export class LinePicture {
   update(strokes: Stroke[], changed: Stroke[], appended: boolean): void {
     this.strokes = strokes;
     if (changed.length === 0) return;
-    const area = changed.map(bounds).reduce((a, b) => ({
-      minX: Math.min(a.minX, b.minX),
-      minY: Math.min(a.minY, b.minY),
-      maxX: Math.max(a.maxX, b.maxX),
-      maxY: Math.max(a.maxY, b.maxY),
-    }));
+    const area = changed.map(bounds).reduce(union);
     for (const layer of [this.older, this.layer]) {
       if (!layer) continue;
       for (const [key, tile] of layer.tiles) {

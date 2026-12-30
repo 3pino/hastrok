@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SCALE, pinch, toWorld, zoomAt } from './view';
+import { fit, MAX_SCALE, pinch, toWorld, zoomAt } from './view';
 
 const view = { scale: 1, x: 10, y: 20 };
 
@@ -13,6 +13,22 @@ describe('view', () => {
 
   it('stops at the largest scale', () => {
     expect(zoomAt(view, { x: 0, y: 0 }, 1000).scale).toBe(MAX_SCALE);
+  });
+
+  it('shows a memo as it is when all of it is on the screen', () => {
+    expect(fit({ minX: 5, minY: 5, maxX: 100, maxY: 100 }, 800, 600)).toEqual({ scale: 1, x: 0, y: 0 });
+    expect(fit(null, 800, 600)).toEqual({ scale: 1, x: 0, y: 0 });
+  });
+
+  it('shows all of a larger memo in the middle', () => {
+    const content = { minX: -100, minY: 0, maxX: 1500, maxY: 200 };
+    const shown = fit(content, 832, 632);
+    expect(shown.scale).toBe(0.5);
+    expect(toWorld(shown, { x: 416, y: 316 })).toEqual({ x: 700, y: 100 });
+  });
+
+  it('does not enlarge a small memo away from the screen', () => {
+    expect(fit({ minX: -20, minY: 0, maxX: 0, maxY: 20 }, 800, 600).scale).toBe(1);
   });
 
   it('keeps what is between two fingers between them', () => {
