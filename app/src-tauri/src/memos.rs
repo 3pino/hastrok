@@ -50,6 +50,8 @@ pub enum Event {
 struct Session {
     /// Where the memo is saved; the id is where it was opened from.
     path: PathBuf,
+    /// The saving folder the memo is in. Writing never makes it anew: see `write_once`.
+    root: Option<PathBuf>,
     memo: Memo,
     /// The hash of the file as this app last read or wrote it; `None` while there is no file.
     seen: Option<u64>,
@@ -66,6 +68,9 @@ struct Session {
 struct Header {
     id: String,
     path: PathBuf,
+    /// Not in the journals of earlier versions.
+    #[serde(default)]
+    root: Option<PathBuf>,
 }
 
 pub struct Store {
@@ -73,6 +78,8 @@ pub struct Store {
     sessions: Mutex<HashMap<String, Session>>,
     /// A write ended.
     written: Condvar,
+    /// The saving folder chosen now.
+    folder: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     notify: Box<dyn Fn(Event) + Send + Sync>,
 }
 
@@ -173,6 +180,12 @@ fn replace(
     result
 }
 
+/// Write a small file as a whole: what is there stays until the new one is complete.
+pub fn write_file(path: &Path, data: &[u8]) -> io::Result<()> {
+    let temporary = prepare(path, data)?;
+    replace(&temporary, path, || Ok(true)).map(|_| ())
+}
+
 /// The name of a memo file without its ending.
 fn base_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -182,11 +195,16 @@ fn base_name(path: &Path) -> String {
 }
 
 impl Store {
-    pub fn new(journals: PathBuf, notify: impl Fn(Event) + Send + Sync + 'static) -> Arc<Store> {
+    pub fn new(
+        journals: PathBuf,
+        folder: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
+        notify: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Arc<Store> {
         Arc::new(Store {
             journals,
             sessions: Mutex::new(HashMap::new()),
             written: Condvar::new(),
+            folder: Box::new(folder),
             notify: Box::new(notify),
         })
     }
@@ -211,11 +229,18 @@ impl Store {
     }
 
     /// Write a memo's journal as a whole, so that its first line is never cut off.
-    fn write_journal(&self, id: &str, path: &Path, changes: &[Change]) -> io::Result<()> {
+    fn write_journal(
+        &self,
+        id: &str,
+        path: &Path,
+        root: Option<&Path>,
+        changes: &[Change],
+    ) -> io::Result<()> {
         let journal = self.journal_path(id);
         let mut text = serde_json::to_string(&Header {
             id: id.into(),
             path: path.into(),
+            root: root.map(Path::to_owned),
         })?;
         for change in changes {
             text.push('\n');
@@ -226,10 +251,10 @@ impl Store {
     }
 
     /// Put a change at the end of a memo's journal, on the disk before this returns.
-    fn log(&self, id: &str, path: &Path, change: &Change) -> io::Result<()> {
+    fn log(&self, id: &str, path: &Path, root: Option<&Path>, change: &Change) -> io::Result<()> {
         let journal = self.journal_path(id);
         if !journal.exists() {
-            self.write_journal(id, path, &[])?;
+            self.write_journal(id, path, root, &[])?;
         }
         // Each starts on a new line, so that one cut off does not spoil the next
         let mut line = String::from("\n");
@@ -240,9 +265,15 @@ impl Store {
     }
 
     /// Make the journal hold exactly `pending`.
-    fn rewrite_journal(&self, id: &str, path: &Path, pending: &[Change]) -> io::Result<()> {
+    fn rewrite_journal(
+        &self,
+        id: &str,
+        path: &Path,
+        root: Option<&Path>,
+        pending: &[Change],
+    ) -> io::Result<()> {
         if !pending.is_empty() {
-            return self.write_journal(id, path, pending);
+            return self.write_journal(id, path, root, pending);
         }
         match fs::remove_file(self.journal_path(id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -274,10 +305,11 @@ impl Store {
 
     fn load(&self, sessions: &HashMap<String, Session>, id: &str) -> Result<Session, String> {
         let journal = Self::read_journal(&self.journal_path(id));
-        let (mut path, pending) = match journal {
-            Some((header, changes)) => (header.path, changes),
-            None => (PathBuf::from(id), Vec::new()),
+        let (mut path, root, pending) = match journal {
+            Some((header, changes)) => (header.path, header.root, changes),
+            None => (PathBuf::from(id), None, Vec::new()),
         };
+        let root = root.or_else(|| (self.folder)().filter(|folder| path.starts_with(folder)));
         let content = read(&path).map_err(|e| e.to_string())?;
         let mut seen = content.as_deref().map(hash);
         let mut memo = match content.as_deref().map(parse) {
@@ -301,6 +333,7 @@ impl Store {
         }
         Ok(Session {
             path,
+            root,
             memo,
             seen,
             pending,
@@ -340,7 +373,7 @@ impl Store {
         let mut sessions = self.lock();
         let session = self.session(&mut sessions, id)?;
         session.held = true;
-        self.log(id, &session.path, &change)
+        self.log(id, &session.path, session.root.as_deref(), &change)
             .map_err(|e| e.to_string())?;
         session.memo.apply(&change);
         session.pending.push(change);
@@ -379,9 +412,18 @@ impl Store {
 
     /// Write a memo's file once. True when there is more to write.
     fn write_once(&self, id: &str) -> io::Result<bool> {
-        let Some(path) = self.lock().get(id).map(|s| s.path.clone()) else {
+        let at = |s: &Session| (s.path.clone(), s.root.clone());
+        let Some((path, root)) = self.lock().get(id).map(at) else {
             return Ok(false);
         };
+        // A saving folder that was renamed or unplugged is not made anew: the memo would be alone in a folder that
+        // nothing syncs, and look saved. The lines stay in the journal until the folder is back
+        if root.is_some_and(|root| !root.is_dir()) {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the saving folder is not there",
+            ));
+        }
         let current = read(&path)?;
         let mut event = None;
         let (path, text, expected, count) = {
@@ -408,7 +450,8 @@ impl Store {
                         let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
                         let to = self.free_path(&sessions, &dir, &base_name(&path));
                         if let Some(session) = sessions.get_mut(id) {
-                            self.rewrite_journal(id, &to, &session.pending)?;
+                            let root = session.root.as_deref();
+                            self.rewrite_journal(id, &to, root, &session.pending)?;
                             session.path = to.clone();
                             session.seen = None;
                         }
@@ -454,7 +497,8 @@ impl Store {
             };
             session.seen = Some(hash(text.as_bytes()));
             session.pending.drain(..count);
-            self.rewrite_journal(id, &session.path, &session.pending)?;
+            let root = session.root.as_deref();
+            self.rewrite_journal(id, &session.path, root, &session.pending)?;
             session.writing = !session.pending.is_empty();
             (session.writing, std::mem::take(&mut session.failed))
         };
@@ -522,6 +566,68 @@ impl Store {
         Some(session.memo.objects())
     }
 
+    /// Where an open memo is saved.
+    pub fn path(&self, id: &str) -> PathBuf {
+        self.lock()
+            .get(id)
+            .map_or_else(|| PathBuf::from(id), |s| s.path.clone())
+    }
+
+    /// The objects of an open memo with what its file holds now, for the reload button.
+    pub fn reload(self: &Arc<Self>, id: &str) -> Result<Vec<Box<RawValue>>, String> {
+        // What is not written yet goes in first; on failure it stays on top of what is read below
+        let _ = self.flush(id);
+        let (path, root, written) = {
+            let mut sessions = self.lock();
+            let session = self.session(&mut sessions, id)?;
+            let root = session.root.clone();
+            (session.path.clone(), root, session.seen.is_some())
+        };
+        if root.is_some_and(|root| !root.is_dir()) {
+            return Err("folder".into());
+        }
+        match read(&path).map_err(|e| e.to_string())? {
+            Some(bytes) => match parse(&bytes) {
+                Ok(_) => {}
+                Err(Unreadable::Newer) => return Err("newer".into()),
+                Err(_) => return Err("unreadable".into()),
+            },
+            // A memo that was never written has no file to miss
+            None if written => return Err("missing".into()),
+            None => {}
+        }
+        self.check(id);
+        self.lock()
+            .get(id)
+            .map(|s| s.memo.objects())
+            .ok_or_else(|| "unreadable".into())
+    }
+
+    /// Whether everything at or below `path` is in its file. What is open there is then forgotten, so that it
+    /// can be moved or removed.
+    pub fn release(self: &Arc<Self>, path: &Path) -> bool {
+        self.recover();
+        let mut sessions = self.lock();
+        if sessions
+            .values()
+            .any(|s| s.path.starts_with(path) && (s.writing || !s.pending.is_empty()))
+        {
+            return false;
+        }
+        // A memo whose file cannot be read keeps its journal without being open
+        let left = fs::read_dir(&self.journals)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "jsonl"))
+            .filter_map(|e| Self::read_journal(&e.path()))
+            .any(|(header, changes)| !changes.is_empty() && header.path.starts_with(path));
+        if !left {
+            sessions.retain(|_, s| !s.path.starts_with(path));
+        }
+        !left
+    }
+
     /// Write what is in no file yet: what journals hold from before the app ended, and what could not be
     /// written when its memo was left.
     pub fn recover(self: &Arc<Self>) {
@@ -582,9 +688,15 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let (send, events) = channel();
-        let store = Store::new(root.join("journal"), move |event| {
-            let _ = send.send(event);
-        });
+        let folder = root.join("vault");
+        fs::create_dir_all(&folder).unwrap();
+        let store = Store::new(
+            root.join("journal"),
+            move || Some(folder.clone()),
+            move |event| {
+                let _ = send.send(event);
+            },
+        );
         Fixture {
             root,
             store,
@@ -729,7 +841,7 @@ mod tests {
         let id = f.id();
         // The app was killed after the journal and before the file
         let change = serde_json::from_str(r#"{"add":[{"object":{"id":"1"}}]}"#).unwrap();
-        f.store.log(&id, Path::new(&id), &change).unwrap();
+        f.store.log(&id, Path::new(&id), None, &change).unwrap();
         // And in the middle of a later change, in the middle of a character
         let mut journal = fs::OpenOptions::new()
             .append(true)
@@ -797,6 +909,69 @@ mod tests {
         f.store.close(&id).unwrap();
         assert!(fs::symlink_metadata(&id).unwrap().is_symlink());
         assert_eq!(Fixture::ids(&target), ["1"]);
+    }
+
+    #[test]
+    fn reloads_what_the_file_holds_now() {
+        let f = fixture("reload");
+        let id = f.id();
+        // Not written yet: there is nothing to miss
+        assert!(f.store.reload(&id).unwrap().is_empty());
+        f.add("1");
+        f.store.flush(&id).unwrap();
+        let text = fs::read_to_string(&id).unwrap();
+        fs::write(&id, text.replace("{\"id\":\"1\"}", "{\"id\":\"3\"}")).unwrap();
+        assert_eq!(f.store.reload(&id).unwrap().len(), 1);
+        assert_eq!(f.store.reload(&id).unwrap()[0].get(), "{\"id\":\"3\"}");
+        fs::write(&id, "all gone").unwrap();
+        assert_eq!(f.store.reload(&id).err().unwrap(), "unreadable");
+        fs::remove_file(&id).unwrap();
+        assert_eq!(f.store.reload(&id).err().unwrap(), "missing");
+    }
+
+    #[test]
+    fn keeps_a_memo_in_place_while_it_has_unwritten_lines() {
+        let f = fixture("release");
+        let id = f.id();
+        let dir = f.root.join("vault");
+        let temporary = hidden_beside(Path::new(&id));
+        fs::create_dir_all(&temporary).unwrap();
+        f.add("1");
+        assert!(!f.store.release(&dir));
+        // Elsewhere is not held back
+        assert!(f.store.release(&dir.join("other")));
+        // Until the write has failed, or it may succeed once the way is clear
+        assert!(f.store.flush(&id).is_err());
+        fs::remove_dir(&temporary).unwrap();
+        assert!(f.store.close(&id).is_ok());
+        assert!(f.store.release(&dir));
+    }
+
+    #[test]
+    fn does_not_make_a_saving_folder_that_is_gone() {
+        let f = fixture("gone");
+        let id = f.id();
+        let vault = f.root.join("vault");
+        let away = f.root.join("renamed");
+        f.store.open(&id).unwrap();
+        f.add("1");
+        f.store.flush(&id).unwrap();
+        fs::rename(&vault, &away).unwrap();
+        f.add("2");
+        assert!(f.store.close(&id).is_err());
+        assert_eq!(f.store.reload(&id).err().unwrap(), "folder");
+        f.store.recover();
+        assert!(!vault.exists());
+        assert_eq!(f.journals(), 1);
+        // And after the app was ended meanwhile
+        let folder = away.clone();
+        let store = Store::new(f.root.join("journal"), move || Some(folder.clone()), |_| {});
+        store.recover();
+        assert!(!vault.exists());
+        fs::rename(&away, &vault).unwrap();
+        store.recover();
+        assert_eq!(Fixture::ids(Path::new(&id)), ["1", "2"]);
+        assert_eq!(f.journals(), 0);
     }
 
     #[test]

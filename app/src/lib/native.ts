@@ -6,6 +6,8 @@ export const isAndroid = /Android/i.test(navigator.userAgent);
 export type MemoInfo = {
   /** The path of the file. */
   id: string;
+  /** The path inside the saving folder, with `/`. */
+  path: string;
   name: string;
   /** The folder inside the saving folder, empty for the folder itself. */
   folder: string;
@@ -15,21 +17,48 @@ export type MemoInfo = {
   thumb: string | null;
 };
 
+export type FolderInfo = {
+  /** The path inside the saving folder, with `/`. */
+  path: string;
+  /** Listed: it has a memo somewhere below, or nothing at all but folders. */
+  shown: boolean;
+  /** It has something besides memos, so it cannot be renamed, moved or removed. */
+  other: boolean;
+};
+
+export type Listing = { memos: MemoInfo[]; folders: FolderInfo[] };
+
 export const memos = {
-  list: () => invoke<MemoInfo[]>('memos_list'),
-  /** The path for a new memo. The file is made when the first line is saved. */
-  create: (name: string) => invoke<string>('memo_new', { name }),
+  list: () => invoke<Listing>('memos_list'),
+  /** The path for a new memo, in `folder` or else the one for new memos. The file is made with the first line. */
+  create: (name: string, folder: string | null) => invoke<string>('memo_new', { name, folder }),
+  /** The memo open last, or else the one changed last. */
+  previous: () => invoke<string | null>('memo_previous'),
   /** The objects of a memo. Fails with `newer` or `unreadable`. */
   open: (id: string) => invoke<unknown[]>('memo_open', { id }),
   change: (id: string, change: string) => invoke<void>('memo_change', { id, change }),
   /** The objects again when the file was changed by something else. */
   check: (id: string) => invoke<unknown[] | null>('memo_check', { id }),
+  /** The objects with what the file holds now. Fails with `newer`, `unreadable` or `missing`. */
+  reload: (id: string) => invoke<unknown[]>('memo_reload', { id }),
   /** Wait until the changes are in the file. Returns where the memo is saved. */
   flush: (id: string) => invoke<string>('memo_flush', { id }),
   close: (id: string) => invoke<string>('memo_close', { id }),
   /** The objects of a memo, without opening it (for its picture). */
   read: (id: string) => invoke<unknown[]>('memo_read', { id }),
   saveThumb: (id: string, data: string) => invoke<void>('thumb_save', { id, data }),
+};
+
+/**
+ * Operations on a memo or a folder of memos, told by their paths inside the saving folder. They fail with
+ * `exists`, `name`, `other` (something besides memos is in it) or `unsaved`.
+ */
+export const items = {
+  createFolder: (parent: string, name: string) => invoke<string>('item_create', { parent, name }),
+  rename: (path: string, name: string) => invoke<string>('item_rename', { path, name }),
+  move: (path: string, folder: string) => invoke<string>('item_move', { path, folder }),
+  /** Into the saving folder's `.trash`. */
+  remove: (path: string) => invoke<void>('item_delete', { path }),
 };
 
 export type MemoEvents = {
@@ -52,14 +81,39 @@ export async function onMemoEvents(events: MemoEvents): Promise<UnlistenFn> {
   return () => unlisten.forEach((each) => each());
 }
 
+/**
+ * Watch the open memo, or else a folder of the saving folder, for changes made by others (`vault-changed`, or
+ * `memo-reloaded` for a memo). False when there is nothing there to watch yet.
+ */
+export const watch = (folder: string | null, memo: string | null) => invoke<boolean>('watch', { folder, memo });
+
+export const onVaultChanged = (changed: () => void) => listen('vault-changed', changed);
+
 export const folder = {
   get: () => invoke<string | null>('folder_get'),
   set: (path: string) => invoke<void>('folder_set', { path }),
-  /** The folders of the Obsidian vaults found on this device. */
-  vaults: () => invoke<string[]>('folder_vaults'),
-  /** The folders inside `path` (the shared storage without it), for choosing one on Android. */
-  browse: (path: string | null) => invoke<{ path: string; parent: string | null; folders: string[] }>('folder_browse', { path }),
+  /** The system's folder picker on Android. `null` when left; fails with `unsupported`. */
+  pick: () => invoke<string | null>('folder_pick'),
+  /** The folder new memos go to, inside the saving folder. */
+  newMemos: () => invoke<string>('new_folder_get'),
+  setNewMemos: (path: string) => invoke<void>('new_folder_set', { folder: path }),
 };
+
+export type Shortcut = 'new' | 'previous';
+
+/** What a shortcut of the app asked for since the last call. */
+export const takeShortcut = () => invoke<Shortcut | null>('launch_take');
+
+/** A shortcut was used while the app runs. */
+export function onShortcut(used: () => void): () => void {
+  // Android tells the page itself; the desktops send an event
+  window.addEventListener('hastrok-launch', used);
+  const unlisten = listen('launch', used);
+  return () => {
+    window.removeEventListener('hastrok-launch', used);
+    void unlisten.then((off) => off());
+  };
+}
 
 /** Whether the app may read and write the folder (the access to all files on Android). */
 export async function allFilesGranted(): Promise<boolean> {

@@ -26,11 +26,25 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 indexmap = { version = "2", features = ["serde"] }
 # Single instance and devtools. https://github.com/3pino/tauri-kit
-tauri-kit = { git = "https://github.com/3pino/tauri-kit", tag = "v0.23.0" }
+tauri-kit = { git = "https://github.com/3pino/tauri-kit", tag = "v0.24.1" }
+# To show what the sync and other programs write without being asked
+notify = "8"
 
-# The folder dialog. Android has none that gives paths
+# The folder dialog. Android's own is in DevicePlugin.kt
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-dialog = "2"
+
+[target.'cfg(windows)'.dependencies]
+# The tasks on the app's icon in the taskbar
+windows = { version = "0.62", features = [
+    "Win32_Storage_EnhancedStorage",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # To get every motion event of the pen (the GTK that Tauri already uses)
@@ -38,4 +52,4 @@ gtk = "0.19"
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Grants the access to all files through Shizuku
-tauri-plugin-shizuku = { git = "https://github.com/3pino/tauri-kit", tag = "v0.23.0" }
+tauri-plugin-shizuku = { git = "https://github.com/3pino/tauri-kit", tag = "v0.24.1" }

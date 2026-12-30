@@ -1,0 +1,20 @@
+[Desktop Entry]
+Categories={{categories}}
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}}
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name={{name}}
+Terminal=false
+Type=Application
+Actions=new;previous;
+
+[Desktop Action new]
+Name=新しい白紙
+Exec={{exec}} --new
+
+[Desktop Action previous]
+Name=前回のメモ
+Exec={{exec}} --previous

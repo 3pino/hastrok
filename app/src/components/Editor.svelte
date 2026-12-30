@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import { applyChange, hits, invert, newId, pointCount, removal, type Change, type Placed, type Stroke } from '../lib/model';
   import { encodeChange, fromObjects, round } from '../lib/format';
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
   import { clear, contentOf, drawSegments, setView, thumbnail } from '../lib/render';
   import { LinePicture, type Camera } from '../lib/picture';
-  import { memos, onMemoEvents } from '../lib/native';
+  import { memos, onMemoEvents, watch } from '../lib/native';
 
   let {
     id,
@@ -43,6 +45,8 @@
   let canUndo = $state(false);
   let canRedo = $state(false);
   let message = $state('');
+  let notice = $state('');
+  let reloading = $state(false);
 
   let area: HTMLDivElement;
   let base: HTMLCanvasElement;
@@ -212,10 +216,19 @@
     await pump();
     if (unsent.length > 0) return null;
     try {
-      return await wait(id);
+      const path = await wait(id);
+      // A new memo's folder is made with its file
+      if (!watched && !closing) void watchFile();
+      return path;
     } catch {
       return null;
     }
+  }
+
+  /** Changes to the file by others are shown while the memo is open. */
+  let watched = false;
+  async function watchFile() {
+    watched = await watch(null, id).catch(() => false);
   }
 
   async function savePicture(path: string) {
@@ -225,7 +238,7 @@
   }
 
   /** The file was changed by something else: show its lines, with what is not saved yet. */
-  function reloaded(objects: unknown[]) {
+  function reloaded(objects: unknown[]): boolean {
     let next = fromObjects(objects);
     for (const change of unsent) next = applyChange(next, change);
     if (drag?.kind === 'erase') next = applyChange(next, { add: [], remove: drag.removed });
@@ -244,12 +257,35 @@
       return s;
     });
     changed.push(...known.values());
-    if (changed.length === 0) return;
+    if (changed.length === 0) return false;
     strokes = next;
     stale = true;
     picture.update(strokes, changed, false);
     compose();
     schedule();
+    return true;
+  }
+
+  const UNREADABLE: Record<string, string> = {
+    newer: '新しい版の Hastrok が必要です',
+    unreadable: 'このメモは読めません',
+    missing: 'ファイルがありません',
+    folder: '保存先を開けません',
+  };
+
+  /** Read the file again, for what was written on another device. */
+  async function reload() {
+    reloading = true;
+    await pump();
+    try {
+      const changed = reloaded(await memos.reload(id));
+      notice = changed ? '' : '受信した変更はありません';
+      if (Object.values(UNREADABLE).includes(message)) message = '';
+    } catch (e) {
+      message = UNREADABLE[String(e)] ?? '読み込めません';
+    }
+    void watchFile();
+    reloading = false;
   }
 
   const same = (a: Stroke, b: Stroke) =>
@@ -304,6 +340,7 @@
 
   function down(e: PointerEvent) {
     if (closing) return;
+    notice = '';
     rect = area.getBoundingClientRect();
     const at = position(e);
     if (e.pointerType === 'touch') {
@@ -438,11 +475,16 @@
       else void saved(memos.flush).then((path) => (path ? savePicture(path) : undefined));
     };
     const focus = () => void check();
+    void watchFile();
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', focus);
     const unlisten = onMemoEvents({
       reloaded: (memo, objects) => memo === id && reloaded(objects),
-      moved: (memo) => memo === id && (message = '元のメモを読めないため、別のメモに保存しました'),
+      moved: (memo) => {
+        if (memo !== id) return;
+        message = '元のメモを読めないため、別のメモに保存しました';
+        void watchFile();
+      },
       failed: (memo) => memo === id && (message = SAVE_FAILED),
       saved: (memo) => memo === id && message === SAVE_FAILED && (message = ''),
     });
@@ -483,6 +525,7 @@
       <button class="btn" disabled={!canUndo} onclick={undo}>元に戻す</button>
       <button class="btn" disabled={!canRedo} onclick={redo}>やり直し</button>
     </div>
+    <IconButton label="再読み込み" icon={RefreshCw} busy={reloading} onclick={() => void reload()} />
   </div>
   <div
     class="paper"
@@ -499,7 +542,8 @@
     <canvas bind:this={base}></canvas>
     <canvas bind:this={live}></canvas>
   </div>
-  {#if message}<div class="message" role="alert">{message}</div>{/if}
+  {#if message}<div class="message" role="alert">{message}</div>
+  {:else if notice}<div class="message notice" role="status">{notice}</div>{/if}
 </div>
 
 <style>
@@ -525,6 +569,10 @@
     width: 16px;
     height: 16px;
     border-radius: var(--radius-pill);
+  }
+
+  .notice {
+    color: var(--text-muted);
   }
 
   .swatch.chosen {

@@ -28,6 +28,11 @@
     "category": "Utility",
     "license": "MIT",
     "targets": ["deb", "nsis"],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux.desktop"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
