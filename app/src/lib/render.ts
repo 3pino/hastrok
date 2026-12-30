@@ -56,13 +56,24 @@ function shapeFrom(s: Stroke, pixel: number): Shape {
     if (length === 0) continue;
     const ux = (p[i] - ax) / length;
     const uy = (p[i + 1] - ay) / length;
-    // Where the line turns, the two quads leave a notch on the outer side. A circle only where it would show:
-    // r (1 - cos(turn / 2)) deep
-    if ((dx || dy) && p[i - 1] * (1 - Math.sqrt(Math.max(0, (1 + dx * ux + dy * uy) / 2))) > pixel / 2) circle(i - 3);
-    dx = ux;
-    dy = uy;
     const r0 = p[i - 1];
     const r = p[i + 2];
+    // Where the line turns, the two quads leave a wedge open on the outer side. A triangle closes it; a circle
+    // only where the difference would show, r0 (1 - cos(turn / 2)) at its middle
+    if (dx || dy) {
+      if (r0 * (1 - Math.sqrt(Math.max(0, (1 + dx * ux + dy * uy) / 2))) > pixel / 2) circle(i - 3);
+      else {
+        // Which side is outer, and the same winding as the quads
+        const side = dx * uy - dy * ux > 0 ? -1 : 1;
+        const [fx, fy, sx, sy] = side > 0 ? [dx, dy, ux, uy] : [ux, uy, dx, dy];
+        path.moveTo(ax, ay);
+        path.lineTo(ax - fy * r0 * side, ay + fx * r0 * side);
+        path.lineTo(ax - sy * r0 * side, ay + sx * r0 * side);
+        path.closePath();
+      }
+    }
+    dx = ux;
+    dy = uy;
     path.moveTo(ax - uy * r0, ay + ux * r0);
     path.lineTo(p[i] - uy * r, p[i + 1] + ux * r);
     path.lineTo(p[i] + uy * r, p[i + 1] - ux * r);
