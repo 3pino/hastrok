@@ -20,9 +20,9 @@
   }: {
     /** The saving folder. */
     current: string | null;
-    /** The folders to choose the one for new memos from are shown. */
-    picking: boolean;
-    onpicking: (picking: boolean) => void;
+    /** The folder shown while the one for new memos is picked; `null` when it is not. */
+    picking: string | null;
+    onpicking: (picking: string | null) => void;
     onchosen: (path: string) => void;
     /** The app may read and write files. */
     onaccess: () => void;
@@ -67,16 +67,18 @@
     message = '';
     try {
       const listed = (await memos.list()).folders.map((f) => f.path);
-      // The folder chosen now may not be there yet
-      folders = ['', ...new Set([...listed, newMemos || 'hastrok'])].sort();
-      onpicking(true);
+      // The folder chosen now may not be there yet, nor the ones above it
+      const chosen = (newMemos || 'hastrok').split('/');
+      const above = chosen.map((_, i) => chosen.slice(0, i + 1).join('/'));
+      folders = [...new Set([...listed, ...above])].sort();
+      onpicking('');
     } catch {
       message = '保存先を開けません';
     }
   }
 
   async function setNewMemos(path: string) {
-    onpicking(false);
+    onpicking(null);
     try {
       await folder.setNewMemos(path);
       newMemos = path;
@@ -111,11 +113,14 @@
   {/if}
 </Page>
 
-{#if picking}
+{#if picking !== null}
   <FolderPicker
     title="新しいメモの保存先"
     {folders}
-    onclose={() => onpicking(false)}
+    at={picking}
+    confirm="このフォルダを選択"
+    onat={onpicking}
+    onclose={() => onpicking(null)}
     onpick={(path) => void setNewMemos(path)}
   />
 {/if}

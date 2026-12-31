@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { depthOf, destinations, isWithin, memoName, nameOf, parentOf } from './tree';
+import { canMoveInto, childrenOf, depthOf, isWithin, memoName, nameOf, parentOf } from './tree';
 
 describe('paths inside the saving folder', () => {
   it('splits them', () => {
@@ -14,11 +14,23 @@ describe('paths inside the saving folder', () => {
     expect(isWithin('a', '')).toBe(true);
   });
 
-  it('offers the places something can move to', () => {
+  it('goes through folders one level at a time', () => {
     const folders = ['a', 'a/b', 'a/b/c', 'ab'];
-    expect(destinations(folders, 'a/b')).toEqual(['', 'ab']);
-    expect(destinations(folders, 'a/m.hastrok.md')).toEqual(['', 'a/b', 'a/b/c', 'ab']);
-    expect(destinations(folders, 'm.hastrok.md')).toEqual(['a', 'a/b', 'a/b/c', 'ab']);
+    expect(childrenOf(folders, '')).toEqual(['a', 'ab']);
+    expect(childrenOf(folders, 'a')).toEqual(['a/b']);
+    expect(childrenOf(folders, 'ab')).toEqual([]);
+    expect(childrenOf(['', 'a'], '')).toEqual(['a']);
+  });
+
+  it('tells where something can move to', () => {
+    // Not where it is already, nor into itself or below it
+    expect(canMoveInto('a/b', 'a')).toBe(false);
+    expect(canMoveInto('a/b', 'a/b')).toBe(false);
+    expect(canMoveInto('a/b', 'a/b/c')).toBe(false);
+    expect(canMoveInto('a/b', '')).toBe(true);
+    expect(canMoveInto('a/b', 'ab')).toBe(true);
+    expect(canMoveInto('a/m.hastrok.md', 'a/b')).toBe(true);
+    expect(canMoveInto('m.hastrok.md', '')).toBe(false);
   });
 
   it('names new memos by the time', () => {

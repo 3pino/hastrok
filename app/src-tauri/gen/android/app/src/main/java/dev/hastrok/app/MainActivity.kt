@@ -2,6 +2,7 @@ package dev.hastrok.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -18,6 +19,7 @@ class MainActivity : TauriActivity() {
   }
 
   private var page: WebView? = null
+  private val pen by lazy { PenLog(this) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Not when the app is only brought back after it was ended: its intent is the one it was first started with
@@ -50,6 +52,27 @@ class MainActivity : TauriActivity() {
         .build()
     }
     ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
+  }
+
+  // What the pen's buttons send, recorded until they are given something to do
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    pen.key(event)
+    return super.dispatchKeyEvent(event)
+  }
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    pen.motion("touch", event)
+    return super.dispatchTouchEvent(event)
+  }
+
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+    pen.motion("generic", event)
+    return super.dispatchGenericMotionEvent(event)
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    pen.focus(hasFocus)
   }
 
   // Each sample of the pen as it arrives: otherwise the web view hands the page one point per frame

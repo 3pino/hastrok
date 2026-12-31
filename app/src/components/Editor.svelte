@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
+  import ReloadButton from './ReloadButton.svelte';
   import { applyChange, hits, invert, newId, pointCount, removal, type Change, type Placed, type Stroke } from '../lib/model';
   import { encodeChange, fromObjects, round } from '../lib/format';
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
@@ -44,9 +45,8 @@
   let width = $state(WIDTHS[1].value);
   let canUndo = $state(false);
   let canRedo = $state(false);
+  /** What went wrong, shown in the toolbar: most of it means lines may not be kept. */
   let message = $state('');
-  let notice = $state('');
-  let reloading = $state(false);
 
   let area: HTMLDivElement;
   let base: HTMLCanvasElement;
@@ -275,17 +275,14 @@
 
   /** Read the file again, for what was written on another device. */
   async function reload() {
-    reloading = true;
     await pump();
     try {
-      const changed = reloaded(await memos.reload(id));
-      notice = changed ? '' : '受信した変更はありません';
+      reloaded(await memos.reload(id));
       if (Object.values(UNREADABLE).includes(message)) message = '';
     } catch (e) {
       message = UNREADABLE[String(e)] ?? '読み込めません';
     }
     void watchFile();
-    reloading = false;
   }
 
   const same = (a: Stroke, b: Stroke) =>
@@ -340,7 +337,6 @@
 
   function down(e: PointerEvent) {
     if (closing) return;
-    notice = '';
     rect = area.getBoundingClientRect();
     const at = position(e);
     if (e.pointerType === 'touch') {
@@ -502,7 +498,7 @@
 <svelte:window onkeydown={keys} />
 
 <div class="screen">
-  <div class="toolbar">
+  <div class={['toolbar', { failed: message }]}>
     <button class="btn" onclick={onback}>一覧</button>
     <div class="group">
       <button class={['btn', { primary: tool === 'pen' }]} onclick={() => (tool = 'pen')}>ペン</button>
@@ -525,7 +521,10 @@
       <button class="btn" disabled={!canUndo} onclick={undo}>元に戻す</button>
       <button class="btn" disabled={!canRedo} onclick={redo}>やり直し</button>
     </div>
-    <IconButton label="再読み込み" icon={RefreshCw} busy={reloading} onclick={() => void reload()} />
+    <ReloadButton onreload={reload} />
+    {#if message}
+      <div role="alert"><StatusLine kind="error" icon={TriangleAlert} class="failure">{message}</StatusLine></div>
+    {/if}
   </div>
   <div
     class="paper"
@@ -542,8 +541,6 @@
     <canvas bind:this={base}></canvas>
     <canvas bind:this={live}></canvas>
   </div>
-  {#if message}<div class="message" role="alert">{message}</div>
-  {:else if notice}<div class="message notice" role="status">{notice}</div>{/if}
 </div>
 
 <style>
@@ -571,8 +568,13 @@
     border-radius: var(--radius-pill);
   }
 
-  .notice {
-    color: var(--text-muted);
+  .toolbar.failed {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+  }
+
+  .toolbar :global(.failure) {
+    margin: 0;
+    font-weight: 600;
   }
 
   .swatch.chosen {

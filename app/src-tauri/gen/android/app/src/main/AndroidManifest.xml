@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The short buzz when a long press picks up a card -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The memos live in the user's vault, a folder of the shared storage -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- The same access before Android 11 -->

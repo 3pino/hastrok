@@ -1,5 +1,6 @@
 @import '@3pino/design-system';
 @import '@3pino/design-system/no-select.css';
+@import './lib/drag/drag.css';
 
 /* Same value as --hue of `npm run icons` (package.json) */
 :root {
@@ -42,11 +43,4 @@ body,
 .group {
   display: flex;
   gap: var(--space-1);
-}
-
-.message {
-  padding: var(--space-1) var(--space-4);
-  font-size: var(--fs-sm);
-  color: var(--danger);
-  border-top: 1px solid var(--border);
 }

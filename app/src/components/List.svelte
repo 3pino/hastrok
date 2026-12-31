@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import FolderIcon from '@lucide/svelte/icons/folder';
-  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { onForeground } from '@3pino/app-kit-web/core/foreground';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
@@ -13,10 +12,12 @@
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import FolderPicker from './FolderPicker.svelte';
+  import ReloadButton from './ReloadButton.svelte';
+  import { cardDrag, type CardDragOptions, type DragItem } from '../lib/cardDrag';
   import { fromObjects } from '../lib/format';
   import { items, memos, onVaultChanged, watch, type Listing, type MemoInfo } from '../lib/native';
   import { thumbnail } from '../lib/render';
-  import { destinations, nameOf, parentOf } from '../lib/tree';
+  import { canMoveInto, depthOf, nameOf, parentOf } from '../lib/tree';
 
   let {
     path,
@@ -31,8 +32,8 @@
   }: {
     /** The folder shown, inside the saving folder. */
     path: string;
-    /** What went wrong while leaving or opening a memo. */
-    error: string;
+    /** What went wrong while leaving or opening a memo; `memo` is the one it happened to. */
+    error: { memo: string | null; text: string } | null;
     /** Show another folder. */
     onfolder: (path: string) => void;
     onback: () => void;
@@ -45,11 +46,11 @@
   } = $props();
 
   /** A folder or a memo, by its path inside the saving folder. */
-  type Item = { path: string; name: string; folder: boolean; locked: boolean };
+  type Item = DragItem;
   type Dialog =
     | { kind: 'menu'; item: Item | null }
-    | { kind: 'name'; item: Item | null; value: string }
-    | { kind: 'move'; item: Item }
+    | { kind: 'folder'; typed: string; error: string }
+    | { kind: 'move'; item: Item; at: string }
     | { kind: 'delete'; item: Item };
 
   const REFUSED: Record<string, string> = {
@@ -59,20 +60,37 @@
     unsaved: '保存していない線があります',
     folder: '保存先を開けません',
   };
+  const reason = (e: unknown) => REFUSED[String(e)] ?? 'できませんでした';
 
   let listing = $state<Listing | null>(null);
-  let dialog = $state.raw<Dialog | null>(null);
-  let typed = $state('');
+  let dialog = $state<Dialog | null>(null);
+  /** The name being typed on a card. */
+  let editing = $state<{ path: string; name: string; typed: string } | null>(null);
+  /** The item being renamed. */
+  let renaming = '';
+  /** What went wrong with an item, shown on its card. */
+  let problem = $state<{ path: string; text: string } | null>(null);
   let message = $state('');
-  let notice = $state('');
-  let reloading = $state(false);
   let alive = true;
 
   const folders = $derived((listing?.folders ?? []).filter((f) => f.shown && parentOf(f.path) === path));
   const shown = $derived((listing?.memos ?? []).filter((m) => m.folder === path));
+  /** The error of a memo that is not on this list goes to the top of it. */
+  const atTop = $derived(error && !shown.some((m) => m.id === error.memo) ? error.text : '');
 
-  export const hasDialog = () => dialog !== null;
-  export const closeDialog = () => (dialog = null);
+  /** How often back can be used here. */
+  export const depth = () =>
+    dialog ? 1 + (dialog.kind === 'move' ? depthOf(dialog.at) : 0) : editing ? 1 : 0;
+
+  export function back() {
+    if (dialog?.kind === 'move' && dialog.at) dialog.at = parentOf(dialog.at);
+    else close();
+  }
+
+  export function close() {
+    dialog = null;
+    editing = null;
+  }
 
   /** Pictures for the memos that came from elsewhere, one after another so that the list stays usable. */
   async function makePictures() {
@@ -118,52 +136,132 @@
     return loading;
   }
 
-  /** What the list shows, to tell whether reloading changed it. */
-  const signature = () =>
-    JSON.stringify([listing?.folders.map((f) => f.path), listing?.memos.map((m) => [m.path, m.updated])]);
-
-  async function reload() {
-    reloading = true;
+  function reload() {
+    problem = null;
     onreload();
-    const before = signature();
-    await load();
-    notice = !message && signature() === before ? '受信した変更はありません' : '';
-    reloading = false;
+    return load();
   }
 
-  const item = (memo: MemoInfo): Item => ({ path: memo.path, name: memo.name, folder: false, locked: false });
+  const folderItem = (folder: { path: string; other: boolean }): Item => ({
+    path: folder.path,
+    name: nameOf(folder.path),
+    folder: true,
+    locked: folder.other,
+  });
+  const memoItem = (memo: MemoInfo): Item => ({ path: memo.path, name: memo.name, folder: false, locked: false });
 
   function ask(next: Dialog) {
-    typed = next.kind === 'name' ? next.value : '';
-    message = '';
+    problem = null;
+    editing = null;
     dialog = next;
   }
 
-  async function run(operation: () => Promise<unknown>) {
+  /** Run an operation on an item. What goes wrong is shown on its card. */
+  async function run(item: Item, operation: () => Promise<unknown>): Promise<boolean> {
     dialog = null;
+    problem = null;
     try {
       await operation();
       await load();
+      return true;
     } catch (e) {
       await load();
-      message = REFUSED[String(e)] ?? 'できませんでした';
+      problem = { path: item.path, text: reason(e) };
+      return false;
     }
   }
 
-  const moveTo = (item: Item, folder: string) => void run(() => items.move(item.path, folder));
-  const remove = (item: Item) => void run(() => items.remove(item.path));
+  const move = (item: Item, folder: string) => run(item, () => items.move(item.path, folder));
+  const remove = (item: Item) => void run(item, () => items.remove(item.path));
 
-  function submitName(event: SubmitEvent) {
+  async function createFolder(event: SubmitEvent) {
     event.preventDefault();
-    if (dialog?.kind !== 'name') return;
-    const { item, value } = dialog;
-    const name = typed.trim();
-    if (item && name === value) {
-      dialog = null;
+    const asked = dialog;
+    if (asked?.kind !== 'folder' || !asked.typed.trim()) return;
+    try {
+      await items.createFolder(path, asked.typed.trim());
+      if (dialog === asked) dialog = null;
+      await load();
+    } catch (e) {
+      asked.error = reason(e);
+    }
+  }
+
+  function startRename(item: Item) {
+    problem = null;
+    if (item.locked) problem = { path: item.path, text: REFUSED.other };
+    else editing = { path: item.path, name: item.name, typed: item.name };
+  }
+
+  /** Give the item on the card the name typed. `stay` keeps the field open when the name is refused. */
+  async function rename(stay: boolean) {
+    const edit = editing;
+    if (!edit || renaming) return;
+    const name = edit.typed.trim();
+    if (!name || name === edit.name) {
+      editing = null;
       return;
     }
-    void run(() => (item ? items.rename(item.path, name) : items.createFolder(path, name)));
+    renaming = edit.path;
+    problem = null;
+    try {
+      await items.rename(edit.path, name);
+      if (editing === edit) editing = null;
+      await load();
+    } catch (e) {
+      if (!stay && editing === edit) editing = null;
+      problem = { path: edit.path, text: reason(e) };
+      await load();
+    } finally {
+      renaming = '';
+    }
   }
+
+  function nameKeys(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    event.preventDefault();
+    editing = null;
+  }
+
+  const focused = (input: HTMLInputElement) => {
+    input.focus();
+    input.select();
+  };
+
+  const backButton = () => document.querySelector<HTMLElement>('.memo-list [aria-label="戻る"]');
+
+  const drag: CardDragOptions = {
+    item(pressed) {
+      // The menu and the name being typed are used by themselves
+      if (pressed.closest('.anchor, form')) return null;
+      const card = pressed.closest<HTMLElement>('.card');
+      const at = card?.dataset.path;
+      const folder = folders.find((f) => f.path === at);
+      const memo = shown.find((m) => m.path === at);
+      const item = folder ? folderItem(folder) : memo ? memoItem(memo) : null;
+      return card && item ? { item, card } : null;
+    },
+    target(x, y, item) {
+      const under = document.elementFromPoint(x, y);
+      // Back stands for the folder above
+      const up = under?.closest<HTMLElement>('.memo-list [aria-label="戻る"]');
+      if (up) return canMoveInto(item.path, parentOf(path)) ? { el: up, folder: parentOf(path) } : null;
+      const card = under?.closest<HTMLElement>('.card[data-folder]');
+      const folder = card?.dataset.folder;
+      return card && folder !== undefined && canMoveInto(item.path, folder) ? { el: card, folder } : null;
+    },
+    places() {
+      const up = path ? backButton() : null;
+      return up ? [up] : [];
+    },
+    refused(item) {
+      problem = { path: item.path, text: REFUSED.other };
+    },
+    drop(item, folder) {
+      return move(item, folder);
+    },
+    scroller: () => document.querySelector<HTMLElement>('.memo-list .page-body'),
+  };
 
   $effect(() => {
     // Nothing to watch yet in a folder that is not there
@@ -174,12 +272,9 @@
     void load();
     const offForeground = onForeground(() => void load());
     const unlisten = onVaultChanged(() => void load());
-    const forget = () => (notice = '');
-    window.addEventListener('pointerdown', forget, true);
     return () => {
       alive = false;
       offForeground();
-      window.removeEventListener('pointerdown', forget, true);
       void unlisten.then((off) => off());
     };
   });
@@ -189,14 +284,11 @@
   <div class="anchor">
     <IconButton label="操作" icon={Ellipsis} onclick={() => ask({ kind: 'menu', item: target })} />
     {#if dialog?.kind === 'menu' && dialog.item?.path === target.path}
-      <Menu class="item-menu" onclose={closeDialog}>
+      <Menu class="item-menu" onclose={close}>
         <MenuItem
           disabled={target.locked}
           reason="他のファイルがあるため"
-          onclick={() => ask({ kind: 'name', item: target, value: target.name })}>名前を変更</MenuItem
-        >
-        <MenuItem disabled={target.locked} reason="他のファイルがあるため" onclick={() => ask({ kind: 'move', item: target })}
-          >移動</MenuItem
+          onclick={() => ask({ kind: 'move', item: target, at: '' })}>移動</MenuItem
         >
         <MenuItem
           danger
@@ -209,16 +301,44 @@
   </div>
 {/snippet}
 
+<!-- The name of a card is tapped to change it; the rest of the card opens -->
+{#snippet caption(target: Item)}
+  <div class="caption">
+    {#if editing?.path === target.path}
+      <form
+        onsubmit={(event) => {
+          event.preventDefault();
+          void rename(true);
+        }}
+      >
+        <input
+          class="input"
+          aria-label="名前"
+          enterkeyhint="done"
+          bind:value={editing.typed}
+          {@attach focused}
+          onblur={() => void rename(false)}
+          onkeydown={nameKeys}
+        />
+      </form>
+    {:else}
+      <button class="name" onclick={() => startRename(target)}>{target.name}</button>
+    {/if}
+    {@render menuButton(target)}
+  </div>
+  {#if problem?.path === target.path}<StatusLine kind="error">{problem.text}</StatusLine>{/if}
+{/snippet}
+
 <Page title={path ? nameOf(path) : 'Hastrok'} onback={path ? onback : undefined} class="memo-list">
   {#snippet actions()}
-    <IconButton label="再読み込み" icon={RefreshCw} busy={reloading} onclick={() => void reload()} />
+    <ReloadButton onreload={reload} />
     <Button disabled={!listing?.memos.length} onclick={onprevious}>前回のメモ</Button>
     <Button variant="primary" onclick={onnew}>新しい白紙</Button>
     <div class="anchor">
       <IconButton label="メニュー" icon={Ellipsis} onclick={() => ask({ kind: 'menu', item: null })} />
       {#if dialog?.kind === 'menu' && dialog.item === null}
-        <Menu class="item-menu" onclose={closeDialog}>
-          <MenuItem onclick={() => ask({ kind: 'name', item: null, value: '' })}>新しいフォルダ</MenuItem>
+        <Menu class="item-menu" onclose={close}>
+          <MenuItem onclick={() => ask({ kind: 'folder', typed: '', error: '' })}>新しいフォルダ</MenuItem>
           <MenuItem
             onclick={() => {
               dialog = null;
@@ -230,62 +350,67 @@
     </div>
   {/snippet}
 
-  {#if error || message}<StatusLine kind="error">{error || message}</StatusLine>{/if}
-  {#if notice}<StatusLine kind="muted">{notice}</StatusLine>{/if}
+  {#if atTop || message}<StatusLine kind="error">{atTop || message}</StatusLine>{/if}
   {#if listing === null && !message}
     <StatusLine busy>読み込み中</StatusLine>
   {:else}
-    <div class="grid">
+    <div class="grid" {@attach cardDrag(drag)}>
       {#each folders as folder (folder.path)}
-        <div class="card">
-          <button class="open" aria-label={nameOf(folder.path)} onclick={() => onfolder(folder.path)}>
+        <div class="card" data-path={folder.path} data-folder={folder.path}>
+          <button
+            class="open"
+            aria-label={nameOf(folder.path)}
+            onclick={() => renaming !== folder.path && onfolder(folder.path)}
+          >
             <span class="picture folder"><FolderIcon size={48} /></span>
           </button>
-          <div class="caption">
-            <span class="name">{nameOf(folder.path)}</span>
-            {@render menuButton({ path: folder.path, name: nameOf(folder.path), folder: true, locked: folder.other })}
-          </div>
+          {@render caption(folderItem(folder))}
         </div>
       {/each}
       {#each shown as memo (memo.id)}
-        <div class="card">
-          <button class="open" aria-label={memo.name} onclick={() => onopen(memo.id)}>
-            <span class="picture">{#if memo.thumb}<img src={memo.thumb} alt="" />{/if}</span>
+        <div class="card" data-path={memo.path}>
+          <button class="open" aria-label={memo.name} onclick={() => renaming !== memo.path && onopen(memo.id)}>
+            <span class="picture">{#if memo.thumb}<img src={memo.thumb} alt="" draggable="false" />{/if}</span>
           </button>
-          <div class="caption">
-            <span class="name">{memo.name}</span>
-            {@render menuButton(item(memo))}
-          </div>
+          {@render caption(memoItem(memo))}
+          {#if error?.memo === memo.id}<StatusLine kind="error">{error.text}</StatusLine>{/if}
         </div>
       {/each}
     </div>
   {/if}
 </Page>
 
-{#if dialog?.kind === 'name'}
-  <Modal title={dialog.item ? '名前を変更' : '新しいフォルダ'} onclose={closeDialog}>
-    <form class="modal-form" onsubmit={submitName}>
-      <TextInput bind:value={typed} aria-label="名前" />
+{#if dialog?.kind === 'folder'}
+  <Modal title="新しいフォルダ" onclose={close}>
+    <form class="modal-form" onsubmit={createFolder}>
+      <TextInput bind:value={dialog.typed} aria-label="名前" />
+      {#if dialog.error}<StatusLine kind="error">{dialog.error}</StatusLine>{/if}
       <div class="modal-actions">
-        <Button onclick={closeDialog}>キャンセル</Button>
-        <Button variant="primary" type="submit" disabled={!typed.trim()}>{dialog.item ? '変更' : '作成'}</Button>
+        <Button onclick={close}>キャンセル</Button>
+        <Button variant="primary" type="submit" disabled={!dialog.typed.trim()}>作成</Button>
       </div>
     </form>
   </Modal>
 {:else if dialog?.kind === 'move'}
+  {const item = $derived(dialog.item)}
   <FolderPicker
     title="移動先"
-    folders={destinations((listing?.folders ?? []).map((f) => f.path), dialog.item.path)}
-    onclose={closeDialog}
-    onpick={(folder) => dialog?.kind === 'move' && moveTo(dialog.item, folder)}
+    folders={(listing?.folders ?? []).map((f) => f.path)}
+    at={dialog.at}
+    confirm="ここに移動"
+    allowed={(folder) => canMoveInto(item.path, folder)}
+    hidden={item.folder ? item.path : ''}
+    onat={(at) => dialog?.kind === 'move' && (dialog.at = at)}
+    onpick={(folder) => void move(item, folder)}
+    onclose={close}
   />
 {:else if dialog?.kind === 'delete'}
-  <Modal title="削除" onclose={closeDialog}>
+  <Modal title="削除" onclose={close}>
     <p class="question">
       「{dialog.item.name}」{dialog.item.folder ? 'と中のメモ' : ''}を Vault の .trash に移します。
     </p>
     <div class="modal-actions">
-      <Button onclick={closeDialog}>キャンセル</Button>
+      <Button onclick={close}>キャンセル</Button>
       <Button variant="danger" onclick={() => dialog?.kind === 'delete' && remove(dialog.item)}>削除</Button>
     </div>
   </Modal>
@@ -300,6 +425,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    align-items: start;
     gap: var(--space-6);
   }
 
@@ -308,6 +434,28 @@
     flex-direction: column;
     gap: var(--space-1);
     min-width: 0;
+    -webkit-touch-callout: none;
+  }
+
+  /* While it is held */
+  .card:global(.is-dragging) {
+    opacity: 0.4;
+  }
+
+  /* Where it would go */
+  .card:global(.drop-target) .picture {
+    outline: 3px solid var(--accent);
+    background: var(--accent-soft);
+  }
+
+  :global(.memo-list .icon-btn.drop-possible) {
+    outline: 1px dashed var(--accent);
+    color: var(--accent);
+  }
+
+  :global(.memo-list .icon-btn.drop-target) {
+    outline: 3px solid var(--accent);
+    background: var(--accent-soft);
   }
 
   .open {
@@ -340,6 +488,7 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+    pointer-events: none;
   }
 
   .caption {
@@ -349,14 +498,30 @@
     min-width: 0;
   }
 
+  .caption form,
   .name {
     flex: 1;
     min-width: 0;
+  }
+
+  .caption input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .name {
+    min-height: 34px;
+    padding: 0;
+    background: none;
+    border: none;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-align: left;
+    font: inherit;
     font-size: var(--fs-sm);
     color: var(--text-muted);
+    cursor: text;
   }
 
   .anchor {
