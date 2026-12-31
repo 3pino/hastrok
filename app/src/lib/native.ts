@@ -122,6 +122,17 @@ export function onPenButton(used: (age: number) => void): () => void {
   return () => window.removeEventListener('hastrok-pen-button', listener);
 }
 
+let bars: Promise<unknown> = Promise.resolve();
+
+/**
+ * The icons of Android's status and navigation bars: light ones over a dark screen (`dark`), dark ones over a light
+ * one. `null` puts back what goes with the system's own theme. One after another, so that the last one asked stays.
+ */
+export function setBars(dark: boolean | null): void {
+  if (!isAndroid) return;
+  bars = bars.then(() => invoke('bars_set', { dark })).catch(() => {});
+}
+
 /** Whether the app may read and write the folder (the access to all files on Android). */
 export async function allFilesGranted(): Promise<boolean> {
   if (!isAndroid) return true;
