@@ -2,7 +2,7 @@
   import CirclePlus from '@lucide/svelte/icons/circle-plus';
   import Eraser from '@lucide/svelte/icons/eraser';
   import Pen from '@lucide/svelte/icons/pen';
-  import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, toolY, type Arm, type Choice } from '../lib/penMenu';
+  import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, type Arm, type Choice } from '../lib/penMenu';
 
   let {
     at,
@@ -34,7 +34,7 @@
 {#snippet item(choice: Choice, x: number, y: number, label: string, current: boolean)}
   <button
     type="button"
-    class={['item', { hovered: sameChoice(hovered, choice), current }]}
+    class={['item', { tool: choice.kind === 'tool', hovered: sameChoice(hovered, choice), current }]}
     style:left="{x}px"
     style:top="{y}px"
     aria-label={label}
@@ -65,8 +65,8 @@
     {@render item({ kind: 'color', index }, place.x, place.y, nameOf(value), !erasing && color === value)}
   {/each}
   {@render item({ kind: 'add' }, add.x, add.y, '色を追加', false)}
-  {@render item({ kind: 'tool' }, 0, toolY(arm), erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
-  <span class="middle"></span>
+  <!-- Where the pen touched: lifting it there switches between the pen and the eraser -->
+  {@render item({ kind: 'tool' }, 0, 0, erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
 </div>
 
 <style>
@@ -129,15 +129,20 @@
     border-radius: var(--radius-pill);
   }
 
-  /* Where the pen touched */
-  .middle {
-    position: absolute;
-    width: 28px;
-    height: 28px;
-    margin: -14px 0 0 -14px;
-    border: 2px solid var(--paper-text);
-    border-radius: var(--radius-pill);
-    background: var(--paper);
-    pointer-events: none;
+  .item.tool {
+    width: 40px;
+    height: 40px;
+    margin: -20px 0 0 -20px;
+    background: var(--paper-mark);
+    color: var(--paper);
+  }
+
+  .item.tool.hovered {
+    outline: 2px solid var(--paper-mark);
+    outline-offset: 3px;
+  }
+
+  .item.tool.hovered::before {
+    content: none;
   }
 </style>
