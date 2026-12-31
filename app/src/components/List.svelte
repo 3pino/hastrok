@@ -15,7 +15,7 @@
   import ReloadButton from './ReloadButton.svelte';
   import { cardDrag, type CardDragOptions, type DragItem } from '../lib/cardDrag';
   import { fromObjects } from '../lib/format';
-  import { items, memos, onVaultChanged, watch, type Listing, type MemoInfo } from '../lib/native';
+  import { folder as chosen, items, memos, onVaultChanged, watch, type Listing, type MemoInfo } from '../lib/native';
   import { thumbnail } from '../lib/render';
   import { canMoveInto, depthOf, nameOf, parentOf } from '../lib/tree';
 
@@ -56,13 +56,14 @@
   const REFUSED: Record<string, string> = {
     exists: '同じ名前があります',
     name: '使えない名前です',
-    other: '他のファイルがあるため、できません',
     unsaved: '保存していない線があります',
     folder: '保存先を開けません',
   };
   const reason = (e: unknown) => REFUSED[String(e)] ?? 'できませんでした';
 
   let listing = $state<Listing | null>(null);
+  /** The folder for new memos, inside the saving folder. It may not be there yet. */
+  let newMemos = $state('');
   let dialog = $state<Dialog | null>(null);
   /** The name being typed on a card. */
   let editing = $state<{ path: string; name: string; typed: string } | null>(null);
@@ -121,10 +122,12 @@
       do {
         again = false;
         try {
-          listing = await memos.list();
+          const [listed, forNew] = await Promise.all([memos.list(), chosen.newMemos()]);
+          listing = listed;
+          newMemos = forNew;
           message = '';
-          // The folder shown is gone, or was never made
-          if (path && !listing.folders.some((f) => f.path === path)) onfolder('');
+          // The folder shown is gone. The one for new memos is shown, empty, before it is made.
+          if (path && path !== forNew && !listed.folders.some((f) => f.path === path)) onfolder('');
         } catch {
           message = '保存先を開けません';
         }
@@ -189,8 +192,7 @@
 
   function startRename(item: Item) {
     problem = null;
-    if (item.locked) problem = { path: item.path, text: REFUSED.other };
-    else editing = { path: item.path, name: item.name, typed: item.name };
+    editing = { path: item.path, name: item.name, typed: item.name };
   }
 
   /** Give the item on the card the name typed. `stay` keeps the field open when the name is refused. */
@@ -267,9 +269,6 @@
       const up = path ? backButton() : null;
       return up ? [up] : [];
     },
-    refused(item) {
-      problem = { path: item.path, text: REFUSED.other };
-    },
     drop(item, folder) {
       return move(item, folder);
     },
@@ -298,17 +297,8 @@
     <IconButton label="操作" icon={Ellipsis} onclick={() => ask({ kind: 'menu', item: target })} />
     {#if dialog?.kind === 'menu' && dialog.item?.path === target.path}
       <Menu class="item-menu" onclose={close}>
-        <MenuItem
-          disabled={target.locked}
-          reason="他のファイルがあるため"
-          onclick={() => ask({ kind: 'move', item: target, at: '' })}>移動</MenuItem
-        >
-        <MenuItem
-          danger
-          disabled={target.locked}
-          reason="他のファイルがあるため"
-          onclick={() => ask({ kind: 'delete', item: target })}>削除</MenuItem
-        >
+        <MenuItem disabled={target.locked} onclick={() => ask({ kind: 'move', item: target, at: '' })}>移動</MenuItem>
+        <MenuItem danger disabled={target.locked} onclick={() => ask({ kind: 'delete', item: target })}>削除</MenuItem>
       </Menu>
     {/if}
   </div>
@@ -335,7 +325,7 @@
         />
       </form>
     {:else}
-      <button class="name" onclick={() => startRename(target)}>{target.name}</button>
+      <button class="name" disabled={target.locked} onclick={() => startRename(target)}>{target.name}</button>
     {/if}
     {@render menuButton(target)}
   </div>
@@ -367,6 +357,12 @@
   {#if listing === null && !message}
     <StatusLine busy>読み込み中</StatusLine>
   {:else}
+    <!-- From the top of the list straight to where new memos go -->
+    {#if !path && newMemos}
+      <div class="shortcut">
+        <Button icon={FolderIcon} onclick={() => onfolder(newMemos)}>メモの保存先</Button>
+      </div>
+    {/if}
     <div class="grid" {@attach cardDrag(drag)}>
       {#each folders as folder (folder.path)}
         <div class="card" data-path={folder.path} data-folder={folder.path}>
@@ -437,6 +433,11 @@
   /* Cards use the whole width, unlike the rows of a settings page */
   :global(.memo-list .page-inner) {
     max-width: none;
+  }
+
+  .shortcut {
+    display: flex;
+    margin-bottom: var(--space-6);
   }
 
   .grid {
@@ -544,6 +545,11 @@
     font-size: var(--fs-sm);
     color: var(--text-muted);
     cursor: text;
+  }
+
+  .name:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   .anchor {

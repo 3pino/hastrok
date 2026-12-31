@@ -19,8 +19,6 @@ export type CardDragOptions = {
   target(x: number, y: number, item: DragItem): DropTarget | null;
   /** Places to mark while something is held, besides the one under the pointer. */
   places(): HTMLElement[];
-  /** An item that cannot be moved was dragged. */
-  refused(item: DragItem): void;
   /** Moves the item. False when that failed. */
   drop(item: DragItem, folder: string): Promise<boolean>;
   /** What scrolls the list. */
@@ -64,7 +62,7 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
   const animator = new DragAnimator();
   let press: Press | null = null;
   let drag: Drag | null = null;
-  /** The click that ends a drag, or a hold that was refused, is not a tap. */
+  /** The click that ends a drag, or a hold on what cannot be moved, is not a tap. */
   let eatClick = false;
 
   function endPress() {
@@ -77,10 +75,8 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
     const { pointer, type, item, card } = press;
     endPress();
     eatClick = true;
-    if (item.locked) {
-      options.refused(item);
-      return;
-    }
+    // It stays where it is, as a disabled control does
+    if (item.locked) return;
     try {
       node.setPointerCapture(pointer);
     } catch {
