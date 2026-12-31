@@ -12,14 +12,6 @@
   --ghost-w-touch-max: 240px;
 }
 
-html,
-body,
-#app {
-  height: 100%;
-  margin: 0;
-  overflow: hidden;
-}
-
 .screen {
   display: flex;
   flex-direction: column;
