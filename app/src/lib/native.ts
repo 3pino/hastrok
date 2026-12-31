@@ -115,6 +115,13 @@ export function onShortcut(used: () => void): () => void {
   };
 }
 
+/** The pen's button was held as the pen touched the screen (the Lenovo Tab Pen Plus on Android). `age` is how long ago the system got it, ms. */
+export function onPenButton(used: (age: number) => void): () => void {
+  const listener = (e: Event) => used((e as CustomEvent<number>).detail);
+  window.addEventListener('hastrok-pen-button', listener);
+  return () => window.removeEventListener('hastrok-pen-button', listener);
+}
+
 /** Whether the app may read and write the folder (the access to all files on Android). */
 export async function allFilesGranted(): Promise<boolean> {
   if (!isAndroid) return true;

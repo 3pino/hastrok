@@ -2,6 +2,8 @@ package dev.hastrok.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -12,6 +14,9 @@ import androidx.core.graphics.drawable.IconCompat
 class MainActivity : TauriActivity() {
   companion object {
     private const val SHORTCUT = "dev.hastrok.app.SHORTCUT"
+
+    /** The Lenovo pen's button held as the pen touches the screen (PEN_PRESS_CLICK of its key layout). */
+    private const val PEN_PRESS_CLICK = 604
 
     /** What a shortcut asked for, until the page takes it. */
     var launch: String? = null
@@ -36,6 +41,22 @@ class MainActivity : TauriActivity() {
     if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
     launch = intent.getStringExtra(SHORTCUT) ?: return false
     intent.removeExtra(SHORTCUT)
+    return true
+  }
+
+  // The notification shade and the like take the focus without hiding the app, and the page hears nothing of that by itself
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (!hasFocus) page?.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null)
+  }
+
+  // The system keeps this key's DOWN, so only the UP comes, about 0.1 s after the touch. The page hears how long ago it was
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.keyCode != PEN_PRESS_CLICK) return super.dispatchKeyEvent(event)
+    if (event.action == KeyEvent.ACTION_UP) {
+      val age = SystemClock.uptimeMillis() - event.eventTime
+      page?.evaluateJavascript("window.dispatchEvent(new CustomEvent('hastrok-pen-button', { detail: $age }))", null)
+    }
     return true
   }
 

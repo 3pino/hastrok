@@ -38,7 +38,7 @@
     depthOf(path) +
     (canLeaveChoosing() ? 1 : 0) +
     (picking === null ? 0 : 1 + depthOf(picking)) +
-    (opened && !closing ? 1 : 0) +
+    (opened && !closing ? 1 + (editor?.depth() ?? 0) : 0) +
     (!opened ? (list?.depth() ?? 0) : 0);
 
   function back(): boolean {
@@ -46,6 +46,11 @@
     else if (!opened && list?.depth()) list.back();
     else if (opened) {
       if (closing) return false;
+      // The popup of the pen closes first
+      if (editor?.depth()) {
+        editor.back();
+        return true;
+      }
       closing = true;
       // The list is shown after the memo is saved, so that it has the new picture
       void editor?.close();
@@ -91,6 +96,7 @@
   function follow() {
     if (!pending || !ready || saveFolder === null || blocked) return;
     if (opened) {
+      editor?.back();
       back();
       return;
     }

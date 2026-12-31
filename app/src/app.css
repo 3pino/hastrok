@@ -5,8 +5,12 @@
 /* Same value as --hue of `npm run icons` (package.json) */
 :root {
   --hue: 290;
-  /* The paper and the ink are content, so they stay the same in the dark theme */
+  /* The paper and the ink are content, so they stay the same in the dark theme; so does what lies on the paper */
   --paper: #ffffff;
+  --paper-text: #45484d;
+  --paper-line: #c3c7cd;
+  --paper-hover: #e3ebf8;
+  --paper-mark: #1a73e8;
   /* The card under a finger, smaller and just above it: the folders it is dropped on are small */
   --ghost-y: -44px;
   --ghost-w-touch-max: 240px;
@@ -24,18 +28,4 @@
 /* The pages take the space of the top inset themselves */
 .screen:has(> .page) {
   padding-top: 0;
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-
-.group {
-  display: flex;
-  gap: var(--space-1);
 }
