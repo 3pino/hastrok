@@ -25,12 +25,13 @@
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
   import { clear, contentOf, drawSegments, setView, thumbnail } from '../lib/render';
   import { LinePicture, type Camera } from '../lib/picture';
+  import { shown } from '../lib/color';
   import { drawGrid } from '../lib/grid';
-  import { loadPaper, savePaper } from '../lib/paper';
-  import { inSight, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
+  import { loadPaper, paperOf, savePaper, type PaperId } from '../lib/paper';
+  import { inSight, PALETTE, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, savePen } from '../lib/penState';
-  import { isAndroid, memos, onMemoEvents, onPenButton, watch } from '../lib/native';
+  import { isAndroid, memos, onMemoEvents, onPenButton, setBars, watch } from '../lib/native';
 
   let {
     id,
@@ -63,6 +64,8 @@
   let colors = $state.raw(kept.colors);
   let color = $state(kept.color);
   let width = $state(kept.width);
+  /** The colours made in the list, offered there with the others. */
+  let custom = $state.raw(kept.custom);
   /** The popup that changes the pen. `from` is where it was asked for: on the paper, or with the button on the screen. */
   type Menu = { from: Point; onPaper: boolean; hovered: Choice | null };
   let menu = $state.raw<Menu | null>(null);
@@ -70,7 +73,12 @@
   let palette = $state.raw<Point | null>(null);
   /** What changes how the paper is shown, under the zoom in the toolbar. */
   let viewMenu = $state.raw<Point | null>(null);
-  let grid = $state(loadPaper().grid);
+  const looks = loadPaper();
+  let groundId = $state<PaperId>(looks.id);
+  let grid = $state(looks.grid);
+  /** The paper in use: its colour, and whether lines are turned light on it. */
+  const ground = $derived(paperOf(groundId));
+  $effect(() => setBars(ground.dark));
   /** The zoom, as shown in the toolbar. */
   let percent = $state(100);
   /** The pen or the eraser just taken up on the paper, shown there: a quick tap hardly shows the popup. */
@@ -99,6 +107,7 @@
   let future: Change[] = [];
   // svelte-ignore state_referenced_locally
   const picture = new LinePicture(initial);
+  picture.setDark(paperOf(looks.id).dark);
   let view: View = { scale: 1, x: 0, y: 0 };
   /** The view is set from the memo once the size of the screen is known. */
   let placed = false;
@@ -142,10 +151,10 @@
   let squared = '';
 
   function drawSquares() {
-    const key = grid ? `${view.scale},${view.x},${view.y},${dpr},${squares.width},${squares.height}` : '';
+    const key = grid ? `${view.scale},${view.x},${view.y},${dpr},${squares.width},${squares.height},${ground.id}` : '';
     if (key === squared) return;
     squared = key;
-    if (grid) drawGrid(context(squares), view, dpr, getComputedStyle(area).getPropertyValue('--paper-grid'));
+    if (grid) drawGrid(context(squares), view, dpr, ground.grid);
     else clear(context(squares));
   }
 
@@ -201,7 +210,7 @@
     clear(ctx);
     if (drag?.kind === 'draw') {
       setView(ctx, view, dpr);
-      drawSegments(ctx, drag.stroke, 0);
+      drawSegments(ctx, drag.stroke, 0, ground.dark);
     }
     schedule();
   }
@@ -499,7 +508,7 @@
       drag = { kind: 'draw', pointer: e.pointerId, stroke, start: e.timeStamp };
       const ctx = context(live);
       setView(ctx, view, dpr);
-      drawSegments(ctx, stroke, 0);
+      drawSegments(ctx, stroke, 0, ground.dark);
     }
   }
 
@@ -528,7 +537,7 @@
       for (const each of events) addPoint(drag.stroke, each, drag.start);
       const ctx = context(live);
       setView(ctx, view, dpr);
-      drawSegments(ctx, drag.stroke, from);
+      drawSegments(ctx, drag.stroke, from, ground.dark);
     } else if (drag.kind === 'erase') {
       drag.removed.push(...erase(events.map(position)));
     } else {
@@ -625,7 +634,7 @@
     if (menu?.hovered) choose(menu.hovered);
   }
 
-  const keep = () => savePen({ colors, color, width });
+  const keep = () => savePen({ colors, color, width, custom });
 
   function showTaken(at: Point, taking: 'pen' | 'eraser') {
     clearTimeout(takenTimer);
@@ -653,17 +662,28 @@
     keep();
   }
 
+  /** A colour of the list to write with: taken into the colours when it is not one yet. */
+  function take(value: string) {
+    if (!colors.includes(value)) colors = [...colors, value];
+    color = value;
+    tool = 'pen';
+    palette = null;
+  }
+
   /** A colour of the list: taken into the colours, and written with, or taken out of them. */
   function toggle(value: string) {
-    if (!colors.includes(value)) {
-      colors = [...colors, value];
-      color = value;
-      tool = 'pen';
-      palette = null;
-    } else if (colors.length > 1) {
+    if (!colors.includes(value)) take(value);
+    else if (colors.length > 1) {
       colors = colors.filter((c) => c !== value);
       if (color === value) color = colors[0];
     }
+    keep();
+  }
+
+  /** A colour made in the list: offered there from now on, and written with. */
+  function add(value: string) {
+    if (!custom.includes(value) && !PALETTE.some((c) => c.value === value)) custom = [...custom, value];
+    take(value);
     keep();
   }
 
@@ -750,7 +770,17 @@
 
   function toggleGrid() {
     grid = !grid;
-    savePaper({ grid });
+    savePaper({ id: groundId, grid });
+    schedule();
+  }
+
+  function changeGround(id: PaperId) {
+    groundId = id;
+    savePaper({ id, grid });
+    picture.setDark(ground.dark);
+    // Draw at once what fits in a frame, so that a small memo does not blink
+    picture.work(camera(), base);
+    compose();
     schedule();
   }
 
@@ -795,7 +825,8 @@
 
   function keys(e: KeyboardEvent) {
     if (e.key === 'Escape') closeMenus();
-    if (!e.ctrlKey || drag) return;
+    // In a box for a number, undo is that of its text
+    if (!e.ctrlKey || drag || e.target instanceof HTMLInputElement) return;
     if (e.key === 'z' && !e.shiftKey) undo();
     else if (e.key === 'y' || (e.key === 'Z' && e.shiftKey)) redo();
     else return;
@@ -835,6 +866,7 @@
     });
     return () => {
       release();
+      setBars(null);
       clearTimeout(takenTimer);
       offButton();
       cancelAnimationFrame(frame);
@@ -850,7 +882,7 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="screen">
+<div class="screen writing" data-paper={ground.id} style:--paper={ground.color}>
   <div
     class="sheet"
     onpointermove={near}
@@ -911,7 +943,7 @@
         {#if tool === 'eraser'}
           <Eraser size={20} />
         {:else}
-          <span class="ink" style:width="{(SIZES.find((s) => s.value === width)?.dot ?? SIZES[1].dot) * 2}px" style:background={color}></span>
+          <span class="ink" style:width="{(SIZES.find((s) => s.value === width)?.dot ?? SIZES[1].dot) * 2}px" style:background={shown(color, ground.dark)}></span>
         {/if}
       </IconButton>
     </div>
@@ -923,15 +955,25 @@
         {color}
         {width}
         erasing={tool === 'eraser'}
+        dark={ground.dark}
         hovered={menu.hovered}
         onpick={choose}
       />
     {/if}
     {#if palette}
-      <Palette at={palette} {paper} {colors} ontoggle={toggle} />
+      <Palette at={palette} {paper} {colors} {custom} dark={ground.dark} ontoggle={toggle} onadd={add} />
     {/if}
     {#if viewMenu}
-      <ViewMenu at={viewMenu} {paper} {grid} onreset={() => zoomBy(1 / view.scale)} onfit={fitAll} ongrid={toggleGrid} />
+      <ViewMenu
+        at={viewMenu}
+        {paper}
+        ground={groundId}
+        {grid}
+        onreset={() => zoomBy(1 / view.scale)}
+        onfit={fitAll}
+        ongrid={toggleGrid}
+        onground={changeGround}
+      />
     {/if}
     {#if taken}
       {#key taken.count}
@@ -944,6 +986,11 @@
 </div>
 
 <style>
+  /* The space around the system's bars is paper too */
+  .writing {
+    background: var(--paper);
+  }
+
   /* The paper with the buttons and the popup on it */
   .sheet {
     position: relative;
@@ -968,7 +1015,7 @@
     pointer-events: none;
   }
 
-  /* On the paper, which stays white in the dark theme too: so do these */
+  /* On the paper, whatever the theme: in the paper's colours */
   .bar {
     position: absolute;
     top: var(--space-3);
@@ -1065,7 +1112,7 @@
     margin: -28px 0 0 -28px;
     border-radius: var(--radius-pill);
     background: var(--paper-mark);
-    color: var(--paper);
+    color: var(--paper-on-mark);
     pointer-events: none;
     animation: taken 0.6s forwards;
   }
@@ -1094,7 +1141,7 @@
     padding: var(--space-2) var(--space-4);
     border-radius: var(--radius);
     background: color-mix(in srgb, #d93025 14%, var(--paper));
-    color: #a50e0e;
+    color: var(--paper-danger);
     font-weight: 600;
   }
 </style>

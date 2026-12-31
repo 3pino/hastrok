@@ -5,16 +5,42 @@
 /* Same value as --hue of `npm run icons` (package.json) */
 :root {
   --hue: 84;
-  /* The paper and the ink are content, so they stay the same in the dark theme; so does what lies on the paper */
+  /* The paper is chosen on the writing screen (`lib/paper.ts`), not by the theme. These go with a white one, and
+     with what lies on it */
   --paper: #ffffff;
+  --paper-panel: #ffffff;
   --paper-text: #45484d;
   --paper-line: #c3c7cd;
   --paper-hover: #e3ebf8;
   --paper-mark: #1a73e8;
-  --paper-grid: #dfe1e5;
+  --paper-on-mark: #ffffff;
+  --paper-danger: #a50e0e;
   /* The card under a finger, smaller and just above it: the folders it is dropped on are small */
   --ghost-y: -44px;
   --ghost-w-touch-max: 240px;
+}
+
+/* The other papers; `--paper` itself is set by the writing screen */
+[data-paper] {
+  color-scheme: light;
+}
+
+[data-paper='cream'] {
+  --paper-panel: #fffaee;
+  --paper-line: #d3c9b0;
+  --paper-hover: #ece2c8;
+}
+
+[data-paper='gray'],
+[data-paper='black'] {
+  color-scheme: dark;
+  --paper-panel: #1f2023;
+  --paper-text: #d0d2d7;
+  --paper-line: #4a4c52;
+  --paper-hover: #2f3a4f;
+  --paper-mark: #8ab4f8;
+  --paper-on-mark: #10141c;
+  --paper-danger: #f28b82;
 }
 
 .screen {

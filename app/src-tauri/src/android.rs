@@ -1,7 +1,7 @@
 //! What needs Android's own code (`DevicePlugin.kt`): where the app's files are, the folder picker of the
-//! system, and what one of the app's shortcuts asked for.
+//! system, what one of the app's shortcuts asked for, and the icons of the system's bars.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     plugin::{Builder, PluginHandle, TauriPlugin},
     AppHandle, Manager, Runtime, Wry,
@@ -26,6 +26,11 @@ struct Picked {
 #[derive(Deserialize)]
 struct Asked {
     action: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Bars {
+    dark: Option<bool>,
 }
 
 pub fn init() -> TauriPlugin<Wry> {
@@ -54,6 +59,14 @@ pub fn pick_folder(app: &AppHandle) -> Result<Option<String>, String> {
         .0
         .run_mobile_plugin::<Picked>("pickFolder", ())
         .map(|picked| picked.path)
+        .map_err(|e| e.to_string())
+}
+
+/// Light icons on the system's bars over a dark screen; without `dark`, what goes with the system's theme.
+pub fn set_bars(app: &AppHandle, dark: Option<bool>) -> Result<(), String> {
+    app.state::<Device<Wry>>()
+        .0
+        .run_mobile_plugin::<()>("setBars", Bars { dark })
         .map_err(|e| e.to_string())
 }
 

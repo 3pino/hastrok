@@ -277,6 +277,19 @@ fn launch_take(app: AppHandle) -> Option<String> {
     app.state::<Launch>().lock().take()
 }
 
+/// The icons of Android's status and navigation bars: light ones over a dark screen, and without `dark` what
+/// goes with the system's theme. The desktops have no such bars.
+#[tauri::command(async)]
+fn bars_set(app: AppHandle, dark: Option<bool>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::set_bars(&app, dark);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, dark);
+        Ok(())
+    }
+}
+
 /// Watch the open memo `memo`, or else the folder `folder` of the Vault, for changes made by others; with
 /// neither, nothing. False when there is no folder to watch yet.
 #[tauri::command(async)]
@@ -480,6 +493,7 @@ pub fn run() {
             item_delete,
             launch_take,
             watch,
+            bars_set,
         ]);
 
     #[cfg(desktop)]

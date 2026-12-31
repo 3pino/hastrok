@@ -1,3 +1,4 @@
+import { shown } from './color';
 import { STRIDE, bounds, overlaps, union, visiblePoints, type Box, type Stroke } from './model';
 import { fit, type View } from './view';
 
@@ -37,24 +38,30 @@ export function clear(ctx: CanvasRenderingContext2D): void {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
-/** Draw the finished lines that are inside `visible` (world coordinates). */
-export function drawStrokes(ctx: CanvasRenderingContext2D, strokes: Stroke[], visible: Box, level: number): void {
+/** Draw the finished lines that are inside `visible` (world coordinates). `dark` for a dark paper. */
+export function drawStrokes(
+  ctx: CanvasRenderingContext2D,
+  strokes: Stroke[],
+  visible: Box,
+  level: number,
+  dark = false,
+): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const s of strokes) {
     if (!overlaps(bounds(s), visible)) continue;
-    ctx.strokeStyle = s.color;
+    ctx.strokeStyle = shown(s.color, dark);
     ctx.lineWidth = s.width;
     ctx.stroke(pathOf(s, level));
   }
 }
 
 /** Draw the segments of a line that is being written, from the point at index `from`. */
-export function drawSegments(ctx: CanvasRenderingContext2D, s: Stroke, from: number): void {
+export function drawSegments(ctx: CanvasRenderingContext2D, s: Stroke, from: number, dark = false): void {
   const p = s.points;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = s.color;
+  ctx.strokeStyle = shown(s.color, dark);
   ctx.lineWidth = s.width;
   ctx.beginPath();
   if (from === 0) {

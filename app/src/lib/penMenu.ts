@@ -13,14 +13,14 @@ export const PALETTE = [
   { name: '赤', value: '#d93025' },
   { name: '青', value: '#1a73e8' },
   { name: '緑', value: '#188038' },
-  { name: 'オレンジ', value: '#f29900' },
+  { name: 'オレンジ', value: '#e07400' },
   { name: '紫', value: '#9334e6' },
   { name: 'ピンク', value: '#e52592' },
   { name: '青緑', value: '#12a4af' },
   { name: '茶', value: '#795548' },
   { name: '灰色', value: '#5f6368' },
   { name: '黄緑', value: '#7cb342' },
-  { name: '黄', value: '#fdd835' },
+  { name: '黄', value: '#cb9e01' },
 ] as const;
 
 /** Between the things of an arm. */

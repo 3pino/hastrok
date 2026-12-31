@@ -2,16 +2,24 @@ package dev.hastrok.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.activity.result.ActivityResult
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+
+@InvokeArg
+class Bars {
+  var dark: Boolean? = null
+}
 
 /** What the app needs Android's own code for. The other side is `android.rs`. */
 @TauriPlugin
@@ -27,6 +35,20 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     MainActivity.launch?.let { result.put("action", it) }
     MainActivity.launch = null
     invoke.resolve(result)
+  }
+
+  /** Light icons on the status and navigation bars over a dark screen; without `dark`, what goes with the system's theme. */
+  @Command
+  fun setBars(invoke: Invoke) {
+    val asked = invoke.parseArgs(Bars::class.java).dark
+    activity.runOnUiThread {
+      val mode = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+      val dark = asked ?: (mode == Configuration.UI_MODE_NIGHT_YES)
+      val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+      bars.isAppearanceLightStatusBars = !dark
+      bars.isAppearanceLightNavigationBars = !dark
+      invoke.resolve()
+    }
   }
 
   @Command

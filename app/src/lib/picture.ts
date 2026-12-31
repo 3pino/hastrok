@@ -78,9 +78,19 @@ export class LinePicture {
   private fresh: Stroke[] = [];
   private lastScale = 0;
   private budget = FIRST_BUDGET;
+  /** The lines are drawn for a dark paper. */
+  private dark = false;
 
   constructor(strokes: Stroke[]) {
     this.strokes = strokes;
+  }
+
+  /** Draw for a dark or a light paper from now on: what is drawn for the other is dropped. */
+  setDark(dark: boolean): void {
+    if (dark === this.dark) return;
+    this.dark = dark;
+    this.layer = this.older = null;
+    this.fresh = [];
   }
 
   /** Put on the canvas what there is for `camera` now. */
@@ -99,7 +109,7 @@ export class LinePicture {
         maxX: (screen.width - camera.x) / camera.scale,
         maxY: (screen.height - camera.y) / camera.scale,
       };
-      drawStrokes(ctx, this.fresh, visible, detailLevel(camera.scale));
+      drawStrokes(ctx, this.fresh, visible, detailLevel(camera.scale), this.dark);
     }
   }
 
@@ -175,7 +185,7 @@ export class LinePicture {
     const own = areaOf(tile, scale);
     if (added) {
       if (cost(added, own) > this.budget) return false;
-      drawStrokes(worldContext(tile.done!, tile, scale), added, own, detailLevel(scale));
+      drawStrokes(worldContext(tile.done!, tile, scale), added, own, detailLevel(scale), this.dark);
       return true;
     }
     // Clear the changed part, in whole pixels, and draw the lines that touch it
@@ -197,7 +207,7 @@ export class LinePicture {
     ctx.rect(left, top, right - left, bottom - top);
     ctx.clip();
     ctx.clearRect(left, top, right - left, bottom - top);
-    drawStrokes(worldContext(tile.done!, tile, scale), this.strokes, part, detailLevel(scale));
+    drawStrokes(worldContext(tile.done!, tile, scale), this.strokes, part, detailLevel(scale), this.dark);
     ctx.restore();
     return true;
   }
@@ -213,7 +223,7 @@ export class LinePicture {
       batch.push(s);
       left -= pointCount(s);
     }
-    drawStrokes(worldContext(job.canvas, tile, scale), batch, area, detailLevel(scale));
+    drawStrokes(worldContext(job.canvas, tile, scale), batch, area, detailLevel(scale), this.dark);
     if (job.next >= this.strokes.length) {
       tile.done = job.canvas;
       tile.job = null;

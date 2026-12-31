@@ -2,6 +2,7 @@
   import CirclePlus from '@lucide/svelte/icons/circle-plus';
   import Eraser from '@lucide/svelte/icons/eraser';
   import Pen from '@lucide/svelte/icons/pen';
+  import { shown } from '../lib/color';
   import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, type Arm, type Choice } from '../lib/penMenu';
 
   let {
@@ -11,6 +12,7 @@
     color,
     width,
     erasing,
+    dark,
     hovered,
     onpick,
   }: {
@@ -21,6 +23,8 @@
     color: string;
     width: number;
     erasing: boolean;
+    /** The paper is a dark one: the colours are shown as lines would be on it. */
+    dark: boolean;
     /** What the pen has moved to. */
     hovered: Choice | null;
     onpick: (choice: Choice) => void;
@@ -42,9 +46,9 @@
     onclick={() => onpick(choice)}
   >
     {#if choice.kind === 'size'}
-      <span class="dot" style:width="{SIZES[choice.index].dot * 2}px" style:background={color}></span>
+      <span class="dot" style:width="{SIZES[choice.index].dot * 2}px" style:background={shown(color, dark)}></span>
     {:else if choice.kind === 'color'}
-      <span class="dot" style:width="24px" style:background={colors[choice.index]}></span>
+      <span class="dot" style:width="24px" style:background={shown(colors[choice.index], dark)}></span>
     {:else if choice.kind === 'add'}
       <CirclePlus size={31} strokeWidth={1.55} />
     {:else if erasing}
@@ -84,7 +88,7 @@
   }
 
   path {
-    fill: var(--paper);
+    fill: var(--paper-panel);
     stroke: var(--paper-line);
     stroke-width: 1;
     filter: drop-shadow(0 3px 10px rgb(0 0 0 / 0.18));
@@ -134,7 +138,7 @@
     height: 40px;
     margin: -20px 0 0 -20px;
     background: var(--paper-mark);
-    color: var(--paper);
+    color: var(--paper-on-mark);
   }
 
   .item.tool.hovered {
