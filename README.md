@@ -1,6 +1,6 @@
 # Hastrok
 
-最終更新: 未リリース
+最終更新: v0.0.1-beta.1
 
 起動してすぐ手書きできるメモアプリです（[3pino Works](https://github.com/3pino/works)）。今はベータ版です。対応は Android・Windows・Linux です。
 

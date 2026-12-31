@@ -1,6 +1,6 @@
 # 作り
 
-最終更新: 未リリース
+最終更新: v0.0.1-beta.1
 
 画面（`app/src`）は線を持ち、描きます。本体（`app/src-tauri/src`）はファイルを持ち、保存します。ファイルの形式は [docs/format.md](../docs/format.md) です。
 
@@ -49,7 +49,7 @@ HTML のドラッグ＆ドロップは Linux で使えないので、ポイン�
 
 - `app/local/`: 保存先と最後に開いたメモ（`settings.json`）、書けていない変更（`journal/`）、ウィンドウの位置
 - `app/cache/thumbs/`: 一覧の画像
-- `app/logs/`: 診断ログ
+- `app/logs/`（Android は `logs/`）: 診断ログ
 
 ## 更新・テーマ・診断ログ
 
