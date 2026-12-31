@@ -28,9 +28,9 @@
   import { shown } from '../lib/color';
   import { drawGrid } from '../lib/grid';
   import { loadPaper, paperOf, savePaper, type PaperId } from '../lib/paper';
-  import { inSight, PALETTE, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
+  import { inSight, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
-  import { loadPen, savePen } from '../lib/penState';
+  import { loadPen, nextColor, savePen } from '../lib/penState';
   import { isAndroid, memos, onMemoEvents, onPenButton, setBars, watch } from '../lib/native';
 
   let {
@@ -64,12 +64,10 @@
   let colors = $state.raw(kept.colors);
   let color = $state(kept.color);
   let width = $state(kept.width);
-  /** The colours made in the list, offered there with the others. */
-  let custom = $state.raw(kept.custom);
   /** The popup that changes the pen. `from` is where it was asked for: on the paper, or with the button on the screen. */
   type Menu = { from: Point; onPaper: boolean; hovered: Choice | null };
   let menu = $state.raw<Menu | null>(null);
-  /** The colours to choose from, where the popup was. */
+  /** Where the colours are edited: where the popup was. */
   let palette = $state.raw<Point | null>(null);
   /** What changes how the paper is shown, under the zoom in the toolbar. */
   let viewMenu = $state.raw<Point | null>(null);
@@ -616,8 +614,10 @@
     ended = null;
   }
 
-  /** Close the popup, the colours and what the zoom opened, changing nothing. */
+  /** Close the popup, the palette and what the zoom opened. */
   function closeMenus() {
+    // A colour may be in the middle of being edited
+    if (palette) keep();
     menu = palette = viewMenu = null;
     if (drag?.kind === 'menu') drag = null;
   }
@@ -634,7 +634,7 @@
     if (menu?.hovered) choose(menu.hovered);
   }
 
-  const keep = () => savePen({ colors, color, width, custom });
+  const keep = () => savePen({ colors, color, width });
 
   function showTaken(at: Point, taking: 'pen' | 'eraser') {
     clearTimeout(takenTimer);
@@ -646,7 +646,7 @@
     const asked = menu;
     const at = asked && placeOf(asked);
     closeMenus();
-    if (choice.kind === 'add') {
+    if (choice.kind === 'palette') {
       palette = at;
       return;
     }
@@ -662,29 +662,27 @@
     keep();
   }
 
-  /** A colour of the list to write with: taken into the colours when it is not one yet. */
-  function take(value: string) {
-    if (!colors.includes(value)) colors = [...colors, value];
+  // What the palette does: the colour it is on is the one written with
+
+  function selectColor(index: number) {
+    color = colors[index];
+    tool = 'pen';
+    keep();
+  }
+
+  /** Lines already written keep their colour. Saved once it stays as it is. */
+  function editColor(index: number, value: string) {
+    colors = colors.map((each, i) => (i === index ? value : each));
     color = value;
     tool = 'pen';
-    palette = null;
   }
 
-  /** A colour of the list: taken into the colours, and written with, or taken out of them. */
-  function toggle(value: string) {
-    if (!colors.includes(value)) take(value);
-    else if (colors.length > 1) {
-      colors = colors.filter((c) => c !== value);
-      if (color === value) color = colors[0];
-    }
-    keep();
+  function addColor() {
+    colors = [...colors, nextColor(colors)];
   }
 
-  /** A colour made in the list: offered there from now on, and written with. */
-  function add(value: string) {
-    if (!custom.includes(value) && !PALETTE.some((c) => c.value === value)) custom = [...custom, value];
-    take(value);
-    keep();
+  function removeColor(index: number) {
+    if (colors.length > 1) colors = colors.filter((_, i) => i !== index);
   }
 
   /** The button that shows the pen opens the same popup, to be pressed. */
@@ -961,7 +959,18 @@
       />
     {/if}
     {#if palette}
-      <Palette at={palette} {paper} {colors} {custom} dark={ground.dark} ontoggle={toggle} onadd={add} />
+      <Palette
+        at={palette}
+        {paper}
+        {colors}
+        {color}
+        dark={ground.dark}
+        onselect={selectColor}
+        onedit={editColor}
+        onedited={keep}
+        onadd={addColor}
+        onremove={removeColor}
+      />
     {/if}
     {#if viewMenu}
       <ViewMenu

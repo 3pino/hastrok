@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { armPlace, inSight, outline, pick, rightArm, STEP } from './penMenu';
 
-// Three colours and the "+", on a tablet and on a narrow phone
+// Three colours and the palette, on a tablet and on a narrow phone
 const wide = rightArm(3, 692);
 const narrow = rightArm(12, 360);
 
@@ -37,19 +37,19 @@ describe('what a movement picks', () => {
     expect(pick(0, -500, wide)).toEqual({ kind: 'size', index: 2 });
   });
 
-  test('a colour to the right, then the "+"', () => {
+  test('a colour to the right, then the palette', () => {
     expect(pick(STEP, 0, wide)).toEqual({ kind: 'color', index: 0 });
     expect(pick(3 * STEP, 20, wide)).toEqual({ kind: 'color', index: 2 });
-    expect(pick(4 * STEP, 0, wide)).toEqual({ kind: 'add' });
-    expect(pick(600, 0, wide)).toEqual({ kind: 'add' });
+    expect(pick(4 * STEP, 0, wide)).toEqual({ kind: 'palette' });
+    expect(pick(600, 0, wide)).toEqual({ kind: 'palette' });
   });
 
   test('the rows below the first, to the right and down', () => {
     expect(pick(STEP, STEP, narrow)).toEqual({ kind: 'color', index: 6 });
     expect(pick(2 * STEP, STEP, narrow)).toEqual({ kind: 'color', index: 7 });
-    // The last row holds only the "+": what is past it is the "+" too
-    expect(pick(STEP, 2 * STEP, narrow)).toEqual({ kind: 'add' });
-    expect(pick(3 * STEP, 2 * STEP, narrow)).toEqual({ kind: 'add' });
+    // The last row holds only the palette: what is past it is the palette too
+    expect(pick(STEP, 2 * STEP, narrow)).toEqual({ kind: 'palette' });
+    expect(pick(3 * STEP, 2 * STEP, narrow)).toEqual({ kind: 'palette' });
     expect(pick(3 * STEP, 0, narrow)).toEqual({ kind: 'color', index: 2 });
     expect(pick(0, -STEP, narrow)).toEqual({ kind: 'size', index: 0 });
   });
