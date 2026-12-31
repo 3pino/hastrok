@@ -5,6 +5,7 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import Eraser from '@lucide/svelte/icons/eraser';
   import Move from '@lucide/svelte/icons/move';
@@ -250,7 +251,10 @@
           message = SAVE_FAILED;
         },
       )
-      .finally(() => (sending = null));
+      .finally(() => {
+        sending = null;
+        updateRestart.changed();
+      });
     return sending;
   }
 
@@ -364,6 +368,20 @@
     }
     if (path) await savePicture(path);
     onclosed(path ? '' : SAVE_FAILED);
+  }
+
+  // ---- update ----
+
+  /** For an update: every line is taken, or else the app must not quit. */
+  export async function hold() {
+    await saved(memos.flush);
+    if (unsent.length > 0) throw new Error('lines not saved');
+  }
+
+  /** The lines not taken yet, to go with an update. Changes nothing, as the app may be in the background. */
+  export function unsaved() {
+    const changes = held ? [...unsent, held.change] : unsent;
+    return changes.length > 0 ? { id, changes: changes.map(encodeChange) } : null;
   }
 
   // ---- input ----
@@ -637,6 +655,8 @@
     const touching = drag && drag.kind !== 'menu' ? contact : null;
     const before = ended;
     const which = signalled(performance.now() - age, touching, before);
+    // For the diagnostic log: whether the signal arrived, and which touch it was taken to be about
+    console.info(`[pen] button signal, ${Math.round(age)} ms old: ${which ?? 'no touch'}`);
     if (which === 'now') {
       const pointer = drag!.pointer;
       abandon(drag!, touching!);

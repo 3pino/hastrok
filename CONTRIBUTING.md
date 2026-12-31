@@ -2,7 +2,7 @@
 
 最終更新: 未リリース
 
-Hastrok の開発・確認の手順です。
+Hastrok の開発・確認・リリースの手順です。利用の説明は [README.md](README.md) にあります。
 
 ## 構成
 
@@ -10,6 +10,7 @@ Hastrok の開発・確認の手順です。
 - `app/src-tauri/`: デスクトップと Android の本体
 - `app/testdata/`: 画面と本体の試験が読むメモの例
 - [development/design.md](development/design.md): 保存と描画の作り
+- 更新・テーマ・診断ログは、[3pino/tauri-kit](https://github.com/3pino/tauri-kit) のプラグインと [app-kit-web](https://github.com/3pino/app-kit-web) の画面を使います。
 - 共通のルールとリリースの手順は [3pino/works](https://github.com/3pino/works) に従います。
 
 ## テスト・検査
@@ -19,20 +20,31 @@ git config core.hooksPath .githooks   # 一度だけ
 npx --yes -p github:3pino/works#v0.29.4 check-docs
 npx --yes -p github:3pino/works#v0.29.4 check-typos
 npx --yes -p github:3pino/works#v0.29.4 check-pins --strict
+npx --yes -p github:3pino/works#v0.29.4 check-app hastrok
 npx --yes -p github:3pino/works#v0.29.4 release-version check
 cd app && npm ci && npm run check && npm test
 cd app/src-tauri && cargo test --lib && cargo clippy --all-targets
 ```
 
-コンパイルを伴う検査は、プルリクエストと `main` への push で CI が動かします。
+コンパイルを伴う検査とビルドは、プルリクエストと `main` への push で CI が動かします。
 
-## 試用のビルド
-
-`.github/workflows/prototype.yml` が、`.deb`・Windows のインストーラー・APK を作ります。
+## リリース
 
 ```sh
-git tag prototype-5 && git push origin prototype-5   # プレリリースとして公開
-gh workflow run prototype.yml                        # 成果物のみ
+npx --yes -p github:3pino/works#v0.29.4 release-version bump 0.0.1-beta.2
+git commit -am "v0.0.1-beta.2" && git push
+git tag -a v0.0.1-beta.2 -m "v0.0.1-beta.2" && git push origin v0.0.1-beta.2
 ```
 
-試用のビルドは正式版と別のアプリ「Hastrok 試作」です（`dev.hastrok.prototype`）。APK は試用の鍵（Secrets の `PROTOTYPE_KEYSTORE_*`）で署名します。
+タグの push で、[Release ワークフロー](.github/workflows/release.yml)が APK・`.deb`・Windows のインストーラーを作って公開します。`X.Y.Z-beta.N` はプレリリースになります。
+
+## 署名の鍵
+
+原本は `~/.config/hastrok-keys/`（持ち主のみ読める）にあり、同じものを GitHub の Secrets に置いています。
+
+| 鍵 | 用途 | Secrets | 失うと |
+| --- | --- | --- | --- |
+| `android.jks`（`android.password`、別名 `hastrok`） | APK の署名 | `ANDROID_KEYSTORE_BASE64`・`ANDROID_KEYSTORE_PASSWORD` | 入れた Android のアプリを更新できない（入れ直し） |
+| `updater.key`（`updater.password`） | デスクトップの更新の署名 | `TAURI_SIGNING_PRIVATE_KEY`・`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 入れたデスクトップ版がアプリから更新できない（入れ直し） |
+
+**このフォルダは必ずバックアップしてください。** リポジトリには入れません。

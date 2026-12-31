@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "android",
-  "description": "The Android settings (the access to all files)",
+  "description": "The Android settings (the access to all files) and the app's own update",
   "platforms": ["android"],
   "windows": ["main"],
-  "permissions": ["shizuku:default"]
+  "permissions": ["shizuku:default", "apk-updater:default"]
 }

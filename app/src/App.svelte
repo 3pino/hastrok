@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
-  import { startViewportSync } from '@3pino/app-kit-web/core/viewport';
+  import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
+  import { startAppShell } from '@3pino/app-kit-web/shell';
   import Editor from './components/Editor.svelte';
-  import Folder from './components/Folder.svelte';
   import List from './components/List.svelte';
+  import Settings from './components/Settings.svelte';
   import { fromObjects } from './lib/format';
   import { allFilesGranted, folder, memos, onShortcut, takeShortcut, type Shortcut } from './lib/native';
   import type { Stroke } from './lib/model';
@@ -12,8 +12,10 @@
 
   let ready = $state(false);
   let saveFolder = $state<string | null>(null);
-  /** Choosing the folders to save in: at first, and when asked for from the list. */
+  /** The settings: at first, to choose the folder to save in, and when asked for from the list. */
   let choosing = $state(false);
+  /** The page opened from the settings. */
+  let sub = $state<'theme' | 'diag' | null>(null);
   /** The list cannot be shown until the access to the files is given. */
   let blocked = $state(false);
   /** The folder shown while the one for new memos is picked. */
@@ -37,6 +39,7 @@
   const depth = () =>
     depthOf(path) +
     (canLeaveChoosing() ? 1 : 0) +
+    (choosing && sub ? 1 : 0) +
     (picking === null ? 0 : 1 + depthOf(picking)) +
     (opened && !closing ? 1 + (editor?.depth() ?? 0) : 0) +
     (!opened ? (list?.depth() ?? 0) : 0);
@@ -54,7 +57,8 @@
       closing = true;
       // The list is shown after the memo is saved, so that it has the new picture
       void editor?.close();
-    } else if (canLeaveChoosing()) choosing = false;
+    } else if (choosing && sub) sub = null;
+    else if (canLeaveChoosing()) choosing = false;
     else if (path) path = parentOf(path);
     else return false;
     return true;
@@ -103,6 +107,7 @@
     const asked = pending;
     pending = null;
     picking = null;
+    sub = null;
     list?.close();
     if (asked === 'new') void create(null);
     else void previous();
@@ -126,31 +131,52 @@
     void enter();
   }
 
-  let nav: BackNav | undefined;
-  $effect(() => {
-    depth();
-    nav?.sync();
-  });
+  /** What is on the screen, brought back after an update. */
+  type Shown = { path: string; memo: string | null; settings: boolean; sub: 'theme' | 'diag' | null };
+  let restored: Shown | null = null;
+  const shownNow = (): Shown => ({ path, memo: opened?.id ?? null, settings: choosing, sub });
+  updateRestart.screen('view', shownNow, (value) => (restored = value), shownNow);
+  // Lines which are not taken yet go with the update; the app does not quit while they cannot be saved
+  updateRestart.keep<{ id: string; changes: string[] }>(
+    'lines',
+    async () => {
+      await editor?.hold();
+      return null;
+    },
+    async ({ id, changes }) => {
+      for (const change of changes) await memos.change(id, change);
+    },
+    () => editor?.unsaved() ?? null,
+  );
+
+  async function bringBack({ path: at, memo, settings, sub: page }: Shown) {
+    path = at;
+    if (settings) {
+      choosing = true;
+      sub = page;
+    } else if (memo) await open(memo);
+  }
+
+  // Viewport (the app is as tall as what the keyboard leaves in sight), context menu, developer tools and back
+  startAppShell({ nav: { depth, back }, depthKey: 'hastrokDepth', backNav: 'always' });
 
   onMount(() => {
-    nav = startBackNav({ depth, back });
-    // The app is as tall as what the keyboard leaves in sight
-    const offViewport = startViewportSync();
     const off = onShortcut(() => void shortcut());
     void (async () => {
+      // Before the memo is opened: it gets what was not saved before an update
+      await updateRestart.start().catch(() => false);
       saveFolder = await folder.get().catch(() => null);
       // Without the folder or the access to it there is nothing to list
       blocked = !(await allFilesGranted().catch(() => false));
       if (saveFolder === null || blocked) choosing = true;
-      else await enter();
+      else {
+        await enter();
+        if (restored) await bringBack(restored);
+      }
       ready = true;
       await shortcut();
     })();
-    return () => {
-      nav?.stop();
-      offViewport();
-      off();
-    };
+    return off;
   });
 </script>
 
@@ -178,10 +204,12 @@
   {/key}
 {:else if choosing}
   <div class="screen">
-    <Folder
+    <Settings
       current={saveFolder}
       {picking}
       onpicking={(value) => (picking = value)}
+      {sub}
+      onsub={(value) => (sub = value)}
       onchosen={chosen}
       onaccess={() => blocked && saveFolder !== null && void enter()}
       onback={canLeaveChoosing() ? back : undefined}

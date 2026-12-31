@@ -1,5 +1,5 @@
-//! What needs Android's own code (`DevicePlugin.kt`): the folder picker of the system, and what one of the
-//! app's shortcuts asked for.
+//! What needs Android's own code (`DevicePlugin.kt`): where the app's files are, the folder picker of the
+//! system, and what one of the app's shortcuts asked for.
 
 use serde::Deserialize;
 use tauri::{
@@ -8,6 +8,14 @@ use tauri::{
 };
 
 struct Device<R: Runtime>(PluginHandle<R>);
+
+struct FilesDir(String);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Files {
+    files_dir: String,
+}
 
 #[derive(Deserialize)]
 struct Picked {
@@ -23,10 +31,17 @@ pub fn init() -> TauriPlugin<Wry> {
     Builder::new("device")
         .setup(|app, api| {
             let handle = api.register_android_plugin("dev.hastrok.app", "DevicePlugin")?;
+            let files: Files = handle.run_mobile_plugin("filesDir", ())?;
+            app.manage(FilesDir(files.files_dir));
             app.manage(Device(handle));
             Ok(())
         })
         .build()
+}
+
+/// The app's own files folder (`Context.getFilesDir`).
+pub fn files_dir(app: &AppHandle) -> String {
+    app.state::<FilesDir>().0.clone()
 }
 
 /// The folder chosen in the system's picker; `None` when the picker was left. Fails with `unsupported` for one
