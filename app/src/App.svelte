@@ -8,6 +8,7 @@
   import { fromObjects } from './lib/format';
   import { allFilesGranted, folder, memos, onShortcut, takeShortcut, type Shortcut } from './lib/native';
   import type { Stroke } from './lib/model';
+  import { loadPrefs } from './lib/prefs';
   import { depthOf, memoName, parentOf } from './lib/tree';
 
   let ready = $state(false);
@@ -165,6 +166,7 @@
     void (async () => {
       // Before the memo is opened: it gets what was not saved before an update
       await updateRestart.start().catch(() => false);
+      const kept = loadPrefs();
       saveFolder = await folder.get().catch(() => null);
       // Without the folder or the access to it there is nothing to list
       blocked = !(await allFilesGranted().catch(() => false));
@@ -173,6 +175,8 @@
         await enter();
         if (restored) await bringBack(restored);
       }
+      // The writing screen reads it as it appears
+      await kept;
       ready = true;
       await shortcut();
     })();
@@ -198,6 +202,8 @@
         error = text ? { memo: null, text } : null;
         opened = null;
         closing = false;
+        // The settings may have changed since they were read
+        void loadPrefs();
         follow();
       }}
     />
