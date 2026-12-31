@@ -9,6 +9,7 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import Eraser from '@lucide/svelte/icons/eraser';
   import Move from '@lucide/svelte/icons/move';
+  import Pen from '@lucide/svelte/icons/pen';
   import Redo2 from '@lucide/svelte/icons/redo-2';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Undo2 from '@lucide/svelte/icons/undo-2';
@@ -44,6 +45,8 @@
   } = $props();
 
   const ERASER_RADIUS = 8;
+  /** How long the tool taken up is shown, ms. The same in the style. */
+  const SHOWN_MS = 600;
   const SAVE_FAILED = '保存できませんでした';
 
   let tool = $state<'pen' | 'eraser' | 'move'>('pen');
@@ -56,6 +59,9 @@
   let menu = $state.raw<Menu | null>(null);
   /** The colours to choose from, where the popup was. */
   let palette = $state.raw<Point | null>(null);
+  /** The pen or the eraser just taken up on the paper, shown there: a quick tap hardly shows the popup. */
+  let taken = $state.raw<{ at: Point; tool: 'pen' | 'eraser'; count: number } | null>(null);
+  let takenTimer = 0;
   let paper = $state.raw({ width: 0, height: 0 });
   const arm = $derived(rightArm(colors.length, paper.width));
   /** Where the middle of the popup is shown. */
@@ -419,6 +425,8 @@
     const finger = e.pointerType === 'touch';
     if (finger && (penNear || drag)) return;
     if (e.pointerType === 'pen') seePen();
+    // Never over what is being written
+    taken = null;
     if (menu || palette) {
       // A press outside the popup only closes it: it draws nothing
       closeMenus();
@@ -585,15 +593,25 @@
 
   const keep = () => savePen({ colors, color, width });
 
+  function showTaken(at: Point, taking: 'pen' | 'eraser') {
+    clearTimeout(takenTimer);
+    taken = { at, tool: taking, count: (taken?.count ?? 0) + 1 };
+    takenTimer = window.setTimeout(() => (taken = null), SHOWN_MS);
+  }
+
   function choose(choice: Choice) {
-    const at = menu && placeOf(menu);
+    const asked = menu;
+    const at = asked && placeOf(asked);
     closeMenus();
     if (choice.kind === 'add') {
       palette = at;
       return;
     }
-    if (choice.kind === 'tool') tool = tool === 'eraser' ? 'pen' : 'eraser';
-    else {
+    if (choice.kind === 'tool') {
+      const taking = tool === 'eraser' ? 'pen' : 'eraser';
+      tool = taking;
+      if (asked?.onPaper) showTaken(asked.from, taking);
+    } else {
       if (choice.kind === 'size') width = SIZES[choice.index].value;
       else color = colors[choice.index];
       tool = 'pen';
@@ -754,6 +772,7 @@
     });
     return () => {
       release();
+      clearTimeout(takenTimer);
       offButton();
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -842,6 +861,13 @@
     {#if palette}
       <Palette at={palette} {paper} {colors} ontoggle={toggle} />
     {/if}
+    {#if taken}
+      {#key taken.count}
+        <div class="taken" style:left="{taken.at.x}px" style:top="{taken.at.y}px" role="status" aria-label={taken.tool === 'eraser' ? '消しゴム' : 'ペン'}> <!-- check-typos:ignore (the eraser) -->
+          {#if taken.tool === 'eraser'}<Eraser size={28} />{:else}<Pen size={28} />{/if}
+        </div>
+      {/key}
+    {/if}
   </div>
 </div>
 
@@ -916,6 +942,31 @@
     display: block;
     aspect-ratio: 1;
     border-radius: var(--radius-pill);
+  }
+
+  /* Where the pen touched, for a moment */
+  .taken {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin: -28px 0 0 -28px;
+    border-radius: var(--radius-pill);
+    background: var(--paper-mark);
+    color: var(--paper);
+    pointer-events: none;
+    animation: taken 0.6s forwards;
+  }
+
+  @keyframes taken {
+    70% {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+    }
   }
 
   .fill {
