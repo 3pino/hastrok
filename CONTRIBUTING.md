@@ -16,10 +16,10 @@ Hastrok の開発・確認の手順です。
 
 ```sh
 git config core.hooksPath .githooks   # 一度だけ
-npx --yes -p github:3pino/works#v0.29.1 check-docs
-npx --yes -p github:3pino/works#v0.29.1 check-typos
-npx --yes -p github:3pino/works#v0.29.1 check-pins --strict
-npx --yes -p github:3pino/works#v0.29.1 release-version check
+npx --yes -p github:3pino/works#v0.29.4 check-docs
+npx --yes -p github:3pino/works#v0.29.4 check-typos
+npx --yes -p github:3pino/works#v0.29.4 check-pins --strict
+npx --yes -p github:3pino/works#v0.29.4 release-version check
 cd app && npm ci && npm run check && npm test
 cd app/src-tauri && cargo test --lib && cargo clippy --all-targets
 ```
