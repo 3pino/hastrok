@@ -33,8 +33,6 @@ const INNER_CORNER = 9;
 const MARGIN = 6;
 const UP = 3 * STEP + 28;
 const DOWN = STEP + 36;
-/** From the middle to where the eraser is. */
-export const TOOL_Y = STEP + 4;
 
 export type Choice =
   | { kind: 'size'; index: number }
@@ -59,6 +57,9 @@ export const armPlace = (index: number, arm: Arm): Point => ({
   x: ((index % arm.columns) + 1) * STEP,
   y: Math.floor(index / arm.columns) * STEP,
 });
+
+/** From the middle to where the eraser is: a little further down, or level with the second row of the right arm. */
+export const toolY = (arm: Arm) => (arm.rows > 1 ? STEP : STEP + 4);
 
 const rightEnd = (arm: Arm) => HALF + arm.columns * STEP + 4;
 const bottom = (arm: Arm) => Math.max(DOWN, (arm.rows - 1) * STEP + HALF);

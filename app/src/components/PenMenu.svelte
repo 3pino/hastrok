@@ -2,7 +2,7 @@
   import CirclePlus from '@lucide/svelte/icons/circle-plus';
   import Eraser from '@lucide/svelte/icons/eraser';
   import Pen from '@lucide/svelte/icons/pen';
-  import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, TOOL_Y, type Arm, type Choice } from '../lib/penMenu';
+  import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, toolY, type Arm, type Choice } from '../lib/penMenu';
 
   let {
     at,
@@ -65,7 +65,7 @@
     {@render item({ kind: 'color', index }, place.x, place.y, nameOf(value), !erasing && color === value)}
   {/each}
   {@render item({ kind: 'add' }, add.x, add.y, '色を追加', false)}
-  {@render item({ kind: 'tool' }, 0, TOOL_Y, erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
+  {@render item({ kind: 'tool' }, 0, toolY(arm), erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
   <span class="middle"></span>
 </div>
 
