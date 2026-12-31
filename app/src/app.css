@@ -7,6 +7,9 @@
   --hue: 290;
   /* The paper and the ink are content, so they stay the same in the dark theme */
   --paper: #ffffff;
+  /* The card under a finger, smaller and just above it: the folders it is dropped on are small */
+  --ghost-y: -44px;
+  --ghost-w-touch-max: 240px;
 }
 
 html,

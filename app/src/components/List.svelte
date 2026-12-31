@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import FolderIcon from '@lucide/svelte/icons/folder';
   import { onForeground } from '@3pino/app-kit-web/core/foreground';
@@ -212,6 +212,7 @@
       if (!stay && editing === edit) editing = null;
       problem = { path: edit.path, text: reason(e) };
       await load();
+      await inSight();
     } finally {
       renaming = '';
     }
@@ -223,9 +224,21 @@
     editing = null;
   }
 
+  /** The keyboard takes the lower half: keep the card with the name, and what is wrong with it, in sight. */
+  async function inSight() {
+    await tick();
+    const at = editing?.path ?? problem?.path;
+    const cards = document.querySelectorAll<HTMLElement>('.memo-list .card');
+    [...cards].find((card) => card.dataset.path === at)?.scrollIntoView({ block: 'nearest' });
+  }
+
   const focused = (input: HTMLInputElement) => {
-    input.focus();
+    input.focus({ preventScroll: true });
     input.select();
+    // The keyboard comes up later, and the app shrinks with it
+    const later = () => requestAnimationFrame(() => void inSight());
+    window.visualViewport?.addEventListener('resize', later);
+    return () => window.visualViewport?.removeEventListener('resize', later);
   };
 
   const backButton = () => document.querySelector<HTMLElement>('.memo-list [aria-label="戻る"]');
@@ -459,6 +472,11 @@
 
   :global(.memo-list .icon-btn.drop-target) {
     outline: 3px solid var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* The whole bar too: a finger hides the button */
+  :global(.memo-list .panel-bar:has(.drop-target)) {
     background: var(--accent-soft);
   }
 

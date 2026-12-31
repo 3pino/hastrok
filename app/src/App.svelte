@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
+  import { startViewportSync } from '@3pino/app-kit-web/core/viewport';
   import Editor from './components/Editor.svelte';
   import Folder from './components/Folder.svelte';
   import List from './components/List.svelte';
@@ -127,6 +128,8 @@
 
   onMount(() => {
     nav = startBackNav({ depth, back });
+    // The app is as tall as what the keyboard leaves in sight
+    const offViewport = startViewportSync();
     const off = onShortcut(() => void shortcut());
     void (async () => {
       saveFolder = await folder.get().catch(() => null);
@@ -139,6 +142,7 @@
     })();
     return () => {
       nav?.stop();
+      offViewport();
       off();
     };
   });
