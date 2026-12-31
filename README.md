@@ -22,7 +22,7 @@
 
 ## 入手
 
-[Pinohub](https://github.com/3pino/pinohub) の「アプリ」で「ベータ版」をオンにして、インストールと更新をします。ファイルは[リリース](https://github.com/3pino/hastrok/releases)にもあります。
+[Pinohub](https://github.com/3pino/pinohub) の「アプリ」で、インストールと更新をします。ファイルは[リリース](https://github.com/3pino/hastrok/releases)にもあります。
 
 | デバイス | ファイル |
 | --- | --- |
@@ -30,7 +30,7 @@
 | Windows | `hastrok_*_x64-setup.exe` |
 | Linux（Ubuntu 26.04 以降） | `hastrok_*_amd64.deb` |
 
-ベータ版は、アプリの「設定」の「アップデートを確認」には出ません。Pinohub で更新します。
+ベータ版は、Pinohub の「ベータ版」をオンにして更新します。アプリの「設定」の「アップデートを確認」には出ません。
 
 ## 使い方
 
