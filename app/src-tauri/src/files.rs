@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     memos::{Store, SUFFIX},
-    vault::{is_memo, is_temporary, new_memo_folder, relative, set_new_memo_folder},
+    vault::{is_memo, is_temporary, relative},
 };
 
 /// Where Obsidian keeps what was removed, when it is set to keep it inside the Vault.
@@ -226,7 +226,7 @@ pub fn new_folder(root: &Path, parent: &str, name: &str) -> Result<String, Refus
     Ok(relative(root, &path))
 }
 
-/// Move `from` to `to`, both inside `root`. The folder for new memos goes along when it is moved.
+/// Move `from` to `to`, both inside `root`.
 fn relocate(
     root: &Path,
     store: &Arc<Store>,
@@ -237,23 +237,8 @@ fn relocate(
     if !store.release(from) {
         return Err(Refused::Unsaved);
     }
-    let chosen = new_memo_folder(root);
     put(from, to, folder)?;
-    let (old, new) = (relative(root, from), relative(root, to));
-    let moved = if chosen == old {
-        Some(new.clone())
-    } else {
-        chosen
-            .strip_prefix(&format!("{old}/"))
-            .map(|rest| format!("{new}/{rest}"))
-    };
-    if let Some(folder) = moved {
-        // The move is done; new memos would only go to the old place again
-        if let Err(error) = set_new_memo_folder(root, &folder) {
-            eprintln!("failed to save the folder for new memos: {error}");
-        }
-    }
-    Ok(new)
+    Ok(relative(root, to))
 }
 
 /// Give the memo or folder at `path` the name `name`. Returns its new path.
@@ -459,16 +444,10 @@ mod tests {
     }
 
     #[test]
-    fn makes_folders_and_keeps_the_folder_for_new_memos() {
-        let (vault, store) = vault("new-folder", &["hastrok/a.hastrok.md"]);
+    fn makes_folders() {
+        let (vault, _store) = vault("new-folder", &["hastrok/a.hastrok.md"]);
         assert_eq!(new_folder(&vault, "", "f").unwrap(), "f");
         assert!(matches!(new_folder(&vault, "", "F"), Err(Refused::Exists)));
-        assert_eq!(rename(&vault, &store, "hastrok", "メモ").unwrap(), "メモ");
-        assert_eq!(new_memo_folder(&vault), "メモ");
-        assert_eq!(move_into(&vault, &store, "メモ", "f").unwrap(), "f/メモ");
-        assert_eq!(new_memo_folder(&vault), "f/メモ");
-        rename(&vault, &store, "f", "g").unwrap();
-        assert_eq!(new_memo_folder(&vault), "g/メモ");
         fs::remove_dir_all(vault.parent().unwrap()).unwrap();
     }
 }

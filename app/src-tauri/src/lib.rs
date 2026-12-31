@@ -270,7 +270,9 @@ fn item_rename(app: AppHandle, store: Memos, path: String, name: String) -> Resu
     Ok(new)
 }
 
+/// What is remembered by its path goes along with what was renamed or moved.
 fn moved(app: &AppHandle, root: &Path, from: &str, to: &str) -> Result<(), String> {
+    vault::moved_new_memo_folder(&settings_file(app), root, from, to);
     let at = |path| files::resolve(root, path).map_err(|e| e.to_string());
     vault::moved_last(&data(app)?, &at(from)?, &at(to)?);
     Ok(())

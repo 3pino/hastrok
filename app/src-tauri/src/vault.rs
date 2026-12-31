@@ -210,6 +210,25 @@ pub fn set_new_memo_folder(settings: &Path, folder: &str) -> Result<(), String> 
     prefs::set_setting(settings, NEW_MEMO_FOLDER, &folder.into())
 }
 
+/// The folder for new memos goes along when it, or a folder it is in, was renamed or moved. `from` and `to` are
+/// paths inside the Vault.
+pub fn moved_new_memo_folder(settings: &Path, root: &Path, from: &str, to: &str) {
+    let chosen = new_memo_folder(settings, root);
+    let moved = if chosen == from {
+        Some(to.to_owned())
+    } else {
+        chosen
+            .strip_prefix(&format!("{from}/"))
+            .map(|rest| format!("{to}/{rest}"))
+    };
+    if let Some(folder) = moved {
+        // The move is done; new memos would only go to the old place again
+        if let Err(error) = set_new_memo_folder(settings, &folder) {
+            eprintln!("failed to save the folder for new memos: {error}");
+        }
+    }
+}
+
 fn thumb_path(cache: &Path, id: &str) -> PathBuf {
     cache.join("thumbs").join(file_key(id))
 }
@@ -429,6 +448,21 @@ mod tests {
         // A folder outside the Vault is not taken
         set_new_memo_folder(&settings, "../out").unwrap();
         assert_eq!(new_memo_folder(&settings, &vault), "hastrok");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn moves_the_folder_for_new_memos_along() {
+        let root = temporary("along");
+        let settings = root.join("settings.jsonc");
+        moved_new_memo_folder(&settings, &root, "other", "x");
+        assert_eq!(new_memo_folder(&settings, &root), "hastrok");
+        moved_new_memo_folder(&settings, &root, "hastrok", "メモ");
+        assert_eq!(new_memo_folder(&settings, &root), "メモ");
+        moved_new_memo_folder(&settings, &root, "メモ", "f/メモ");
+        assert_eq!(new_memo_folder(&settings, &root), "f/メモ");
+        moved_new_memo_folder(&settings, &root, "f", "g");
+        assert_eq!(new_memo_folder(&settings, &root), "g/メモ");
         fs::remove_dir_all(&root).unwrap();
     }
 
