@@ -205,8 +205,8 @@ pub fn set_new_memo_folder(root: &Path, folder: &str) -> io::Result<()> {
     write_file(&root.join(VAULT_SETTINGS), text.as_bytes())
 }
 
-fn thumb_path(data: &Path, id: &str) -> PathBuf {
-    data.join("thumbs").join(file_key(id))
+fn thumb_path(cache: &Path, id: &str) -> PathBuf {
+    cache.join("thumbs").join(file_key(id))
 }
 
 /// The first line of a picture's file names the version of the memo it shows.
@@ -214,22 +214,22 @@ fn stamp(metadata: &fs::Metadata) -> String {
     format!("{} {}", modified(metadata), metadata.len())
 }
 
-fn thumb(data: &Path, id: &str, metadata: &fs::Metadata) -> Option<String> {
-    let text = fs::read_to_string(thumb_path(data, id)).ok()?;
+fn thumb(cache: &Path, id: &str, metadata: &fs::Metadata) -> Option<String> {
+    let text = fs::read_to_string(thumb_path(cache, id)).ok()?;
     let (of, picture) = text.split_once('\n')?;
     (of == stamp(metadata)).then(|| picture.to_owned())
 }
 
-pub fn save_thumb(data: &Path, id: &str, picture: &str) -> Result<(), String> {
+pub fn save_thumb(cache: &Path, id: &str, picture: &str) -> Result<(), String> {
     let metadata = fs::metadata(id).map_err(|e| e.to_string())?;
-    let path = thumb_path(data, id);
-    fs::create_dir_all(data.join("thumbs")).map_err(|e| e.to_string())?;
+    let path = thumb_path(cache, id);
+    fs::create_dir_all(cache.join("thumbs")).map_err(|e| e.to_string())?;
     fs::write(path, format!("{}\n{picture}", stamp(&metadata))).map_err(|e| e.to_string())
 }
 
 /// Put what is in `dir` into the listing. Returns whether there is a memo below it, and whether there is
 /// anything that is neither a memo nor a folder.
-fn walk(data: &Path, root: &Path, dir: &Path, listing: &mut Listing) -> (bool, bool) {
+fn walk(cache: &Path, root: &Path, dir: &Path, listing: &mut Listing) -> (bool, bool) {
     let Ok(entries) = fs::read_dir(dir) else {
         return (false, true);
     };
@@ -246,7 +246,7 @@ fn walk(data: &Path, root: &Path, dir: &Path, listing: &mut Listing) -> (bool, b
         if file.starts_with('.') {
             other |= !is_temporary(file);
         } else if kind.is_dir() {
-            let (memo_below, other_below) = walk(data, root, &entry.path(), listing);
+            let (memo_below, other_below) = walk(cache, root, &entry.path(), listing);
             listing.folders.push(FolderInfo {
                 path: relative(root, &entry.path()),
                 shown: memo_below || !other_below,
@@ -265,7 +265,7 @@ fn walk(data: &Path, root: &Path, dir: &Path, listing: &mut Listing) -> (bool, b
                 name: display_name(file),
                 folder: relative(root, dir),
                 updated: modified(&metadata),
-                thumb: thumb(data, &id, &metadata),
+                thumb: thumb(cache, &id, &metadata),
                 id,
             });
             memo = true;
@@ -276,14 +276,14 @@ fn walk(data: &Path, root: &Path, dir: &Path, listing: &mut Listing) -> (bool, b
     (memo, other)
 }
 
-pub fn list(data: &Path, root: &Path) -> io::Result<Listing> {
+pub fn list(cache: &Path, root: &Path) -> io::Result<Listing> {
     // The folder itself must be readable; one inside it that is not is passed over
     fs::read_dir(root)?;
     let mut listing = Listing {
         memos: Vec::new(),
         folders: Vec::new(),
     };
-    walk(data, root, root, &mut listing);
+    walk(cache, root, root, &mut listing);
     listing
         .memos
         .sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| b.id.cmp(&a.id)));

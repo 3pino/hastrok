@@ -1,19 +1,32 @@
 <script lang="ts">
+  // The settings: where the memos are saved, the theme, and about the app. Before a folder is chosen (or while the
+  // files cannot be accessed) only the folder is asked for.
   import { onMount } from 'svelte';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import FolderIcon from '@lucide/svelte/icons/folder';
   import SettingChecks from '@3pino/app-kit-web/android/SettingChecks.svelte';
+  import DiagnosticsPage from '@3pino/app-kit-web/diag/DiagnosticsPage.svelte';
+  import DiagnosticsRow from '@3pino/app-kit-web/diag/DiagnosticsRow.svelte';
+  import ThemePage from '@3pino/app-kit-web/theme/ThemePage.svelte';
+  import ThemeRow from '@3pino/app-kit-web/theme/ThemeRow.svelte';
+  import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import Page from '@3pino/ui-kit-web/Page.svelte';
+  import Section from '@3pino/ui-kit-web/Section.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
+  import { watchSubSlide } from '@3pino/ui-kit-web/slide.svelte';
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
   import FolderPicker from './FolderPicker.svelte';
   import { allFilesGranted, folder, isAndroid, memos } from '../lib/native';
+  import { theme } from '../lib/theme';
+  import { updater } from '../lib/updater';
 
   let {
     current,
     picking,
     onpicking,
+    sub,
+    onsub,
     onchosen,
     onaccess,
     onback,
@@ -23,9 +36,13 @@
     /** The folder shown while the one for new memos is picked; `null` when it is not. */
     picking: string | null;
     onpicking: (picking: string | null) => void;
+    /** The page opened from the settings. */
+    sub: 'theme' | 'diag' | null;
+    onsub: (sub: 'theme' | 'diag' | null) => void;
     onchosen: (path: string) => void;
     /** The app may read and write files. */
     onaccess: () => void;
+    /** Left out while the folder has to be chosen first. */
     onback?: () => void;
   } = $props();
 
@@ -34,6 +51,9 @@
   /** The folder for new memos, inside the saving folder. */
   let newMemos = $state<string | null>(null);
   let folders = $state<string[]>([]);
+  /** What the update and the diagnostic log have to say, shown in place. */
+  let updateNotice = $state('');
+  let diagNotice = $state.raw<{ text: string; error: boolean; action?: { label: string; run: () => void } } | null>(null);
 
   const folderName = (path: string) => path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 
@@ -87,10 +107,32 @@
     }
   }
 
-  onMount(() => void refresh());
+  function diagContext(): [string, string][] {
+    return [
+      ['platform', isAndroid ? 'android' : 'desktop'],
+      ['folderChosen', String(current !== null)],
+      ['filesAccess', String(granted)],
+      ['touchPoints', String(navigator.maxTouchPoints)],
+      ['screen', `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}`],
+    ];
+  }
+
+  $effect(() => {
+    if (updater.state.kind === 'checking') updateNotice = '';
+  });
+
+  watchSubSlide(
+    () => sub,
+    (value) => (value ? 1 : 0),
+  );
+
+  onMount(() => {
+    void updater.loadVersion();
+    void refresh();
+  });
 </script>
 
-<Page title="保存先" {onback}>
+{#snippet saving()}
   {#if isAndroid}
     <SettingChecks items={[{ id: 'all_files', name: 'ファイルへのアクセス' }]} onchange={() => void refresh()} />
   {/if}
@@ -111,7 +153,50 @@
       {/if}
     {/if}
   {/if}
-</Page>
+{/snippet}
+
+{#if onback && sub === 'theme'}
+  <ThemePage {theme} onback={() => onsub(null)} />
+{:else if onback && sub === 'diag'}
+  <DiagnosticsPage
+    onback={() => {
+      diagNotice = null;
+      onsub(null);
+    }}
+    context={diagContext}
+    notify={(text, kind, action) => (diagNotice = { text, error: kind === 'error', action })}
+  >
+    {#snippet extra()}
+      {#if diagNotice}
+        <StatusLine kind={diagNotice.error ? 'error' : 'muted'}>{diagNotice.text}</StatusLine>
+        {#if diagNotice.action}
+          <div><Button onclick={diagNotice.action.run}>{diagNotice.action.label}</Button></div>
+        {/if}
+      {/if}
+    {/snippet}
+  </DiagnosticsPage>
+{:else if onback}
+  <Page title="設定" {onback}>
+    <Section title="保存先">
+      {@render saving()}
+    </Section>
+    <!-- On a phone only with a Pinohub which has the themes -->
+    {#if theme.state?.available}
+      <Section title="外観">
+        <ThemeRow {theme} onclick={() => onsub('theme')} />
+      </Section>
+    {/if}
+    <Section title="アプリについて">
+      <UpdateSettings {updater} appName="Hastrok" notify={(text) => (updateNotice = text)} />
+      {#if updateNotice}<StatusLine kind="muted">{updateNotice}</StatusLine>{/if}
+      <DiagnosticsRow onclick={() => onsub('diag')} />
+    </Section>
+  </Page>
+{:else}
+  <Page title="保存先">
+    {@render saving()}
+  </Page>
+{/if}
 
 {#if picking !== null}
   <FolderPicker

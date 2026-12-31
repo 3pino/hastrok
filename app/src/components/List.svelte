@@ -346,7 +346,7 @@
             onclick={() => {
               dialog = null;
               onsettings();
-            }}>保存先</MenuItem
+            }}>設定</MenuItem
           >
         </Menu>
       {/if}

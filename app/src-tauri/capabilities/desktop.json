@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "The folder dialog on the desktop",
+  "description": "The folder dialog and the app's own update on the desktop",
   "platforms": ["linux", "windows", "macOS"],
   "windows": ["main"],
-  "permissions": ["dialog:allow-open"]
+  "permissions": ["dialog:allow-open", "updater:default", "process:allow-restart"]
 }

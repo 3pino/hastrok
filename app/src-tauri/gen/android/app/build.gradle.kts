@@ -14,12 +14,14 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// The signing key, from the environment (GitHub Actions). Without one, the release APK is not signed.
+// The release key: from the environment in CI, from ~/.config/hastrok-keys/ on a developer's device. Only the
+// same key installs over an installed app. Without one, the release APK is not signed.
+val keyDir = File(System.getProperty("user.home"), ".config/hastrok-keys")
 val keystoreFile = System.getenv("HASTROK_KEYSTORE")?.let { file(it) }
+    ?: File(keyDir, "android.jks").takeIf { it.exists() }
 val keystorePassword = System.getenv("HASTROK_KEYSTORE_PASSWORD")
+    ?: File(keyDir, "android.password").takeIf { it.exists() }?.readText()?.trim()
 val keyAliasName = System.getenv("HASTROK_KEY_ALIAS") ?: "hastrok"
-// The trial build of the first step: its own app, so that it does not stand in the way of the real one
-val prototype = System.getenv("HASTROK_PROTOTYPE") == "1"
 
 android {
     compileSdk = 37
@@ -36,8 +38,7 @@ android {
     }
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        manifestPlaceholders["appLabel"] = if (prototype) "Hastrok 試作" else "Hastrok"
-        applicationId = if (prototype) "dev.hastrok.prototype" else "dev.hastrok.app"
+        applicationId = "dev.hastrok.app"
         minSdk = 26
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

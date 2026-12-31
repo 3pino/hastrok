@@ -2,21 +2,44 @@
 
 最終更新: 未リリース
 
-起動してすぐ手書きできるメモアプリです（[3pino Works](https://github.com/3pino/works)）。開発中で、まだ使えるリリースはありません。
+起動してすぐ手書きできるメモアプリです（[3pino Works](https://github.com/3pino/works)）。今はベータ版です。対応は Android・Windows・Linux です。
 
-メモは、Obsidian の Vault などのフォルダに [Markdown のファイル](docs/format.md)として保存します。
+メモは、Obsidian の Vault などのフォルダに [Markdown のファイル](docs/format.md)として保存します。Obsidian でメモを開いても、手書きは表示されません。編集ビューには線のデータが文字で表示され、閲覧ビューには表示されません。データの部分は書き換えないでください。
 
 ## できること
 
 - ペンで書き、線ごとに消せます。画面は、指か、マウスのホイールか中ボタンのドラッグで移動します。
 - ペンのボタンを押しながら画面に触れると、太さ・色・消しゴムのポップアップが出ます。上・右・下に動かして離すと決まります。その場で離した場合は、押して選びます。
 - 同じポップアップは、右上の丸いボタン、マウスの右ボタンでも開きます。色は「+」の一覧で足したり外したりできます。
-- Lenovo Tab Pen Plus では、タブレットの設定の「クイックノート」をオフにしてください。
 - メモはフォルダで整理できます。削除したものは、保存先の `.trash` に移ります。メモ以外のファイルがあるフォルダは、変更できません。
 - 一覧の名前をタップすると、名前を変更できます。
 - 一番上の一覧の「メモの保存先」で、新しいメモの保存先を開けます。
 - メモとフォルダは、ドラッグしてフォルダに移せます。指とペンは、長押ししてから動かします。戻るボタンに重ねて離すと、1 つ上のフォルダに移ります。
 - アプリのアイコンから、新しい白紙と前回のメモを開けます。Android は長押し、PC は右クリックです。
+- 見た目は、[テーマ](https://github.com/3pino/works/blob/main/docs/themes.md)で変えられます。Android は Pinohub が必要です。
+
+## 入手
+
+[Pinohub](https://github.com/3pino/pinohub) の「アプリ」で「ベータ版」をオンにして、インストールと更新をします。ファイルは[リリース](https://github.com/3pino/hastrok/releases)にもあります。
+
+| デバイス | ファイル |
+| --- | --- |
+| Android（arm64、8.0 以降） | `hastrok_*_android-arm64.apk` |
+| Windows | `hastrok_*_x64-setup.exe` |
+| Linux（Ubuntu 26.04 以降） | `hastrok_*_amd64.deb` |
+
+アプリの「設定」の「アップデートを確認」は、ベータ版では使えません。
+
+## 使い方
+
+1. 「Vault のフォルダを選択」で、保存先を決めます。Android は先に、[Shizuku](https://shizuku.rikka.app/) を開始して「修正」を押します。
+2. 「新しい白紙」で書きます。線は、書くたびに保存します。
+
+Lenovo Tab Pen Plus は、タブレットの設定の「クイックノート」をオフにしてください。
+
+## 開発
+
+手順は [CONTRIBUTING.md](CONTRIBUTING.md)、作りは [development/design.md](development/design.md) にあります。
 
 ## ライセンス
 

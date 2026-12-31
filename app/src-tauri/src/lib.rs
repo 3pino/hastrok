@@ -15,10 +15,21 @@ use std::{
 
 use serde_json::value::RawValue;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_kit::BuilderExt;
+use tauri_kit::{
+    app_paths::{self, AppPaths, WorksHome},
+    platform::{PlatformInfo, DEFAULT_GLOBAL_NAME},
+    BuilderExt,
+};
+use tauri_plugin_diag::{DiagConfig, DiagExt};
 
 use memos::{Event, Store};
 use watch::Watch;
+
+const APP_ID: &str = "hastrok";
+
+/// The app's own folder, for what this device keeps: `~/.3pino-works/hastrok/`, and inside the app's files on
+/// Android.
+struct Home(AppPaths);
 
 /// What the shortcuts of the app can ask for, as the argument that says it. Android has its own in
 /// `MainActivity.kt`.
@@ -63,8 +74,34 @@ fn second_launch(app: &AppHandle, args: Vec<String>) {
     }
 }
 
+/// Where the settings of this device and the changes not yet written are.
 fn data(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_data_dir().map_err(|e| e.to_string())
+    Ok(app.state::<Home>().0.local_dir())
+}
+
+/// Where what can be made again is: the pictures for the list.
+fn cache(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.state::<Home>().0.cache_dir())
+}
+
+#[cfg(desktop)]
+fn home() -> Result<AppPaths, app_paths::PathError> {
+    WorksHome::resolve()?.app(APP_ID)
+}
+
+#[cfg(target_os = "android")]
+fn home(files_dir: &str) -> Result<AppPaths, app_paths::PathError> {
+    WorksHome::from_android_files_dir(files_dir)?.app(APP_ID)
+}
+
+/// The diagnostic log. It is sent to the server only when the user asks, to the one Pinohub knows.
+fn diag_config() -> DiagConfig {
+    DiagConfig::new(APP_ID, "Hastrok", env!("CARGO_PKG_VERSION")).server_url(|ctx| {
+        tauri_plugin_pinohub::get_server(ctx.app)
+            .ok()
+            .map(|s| s.url)
+            .filter(|u| !u.is_empty())
+    })
 }
 
 /// The saving folder, which must be there: nothing makes it anew.
@@ -80,7 +117,7 @@ fn shown(path: PathBuf) -> String {
 fn memos_list(app: AppHandle, store: Memos) -> Result<vault::Listing, String> {
     // Before looking: what an earlier run left unwritten
     store.recover();
-    vault::list(&data(&app)?, &saving_folder(&app)?).map_err(|e| e.to_string())
+    vault::list(&cache(&app)?, &saving_folder(&app)?).map_err(|e| e.to_string())
 }
 
 /// A path for a new memo in `folder` of the Vault; without it, in the folder for new memos.
@@ -120,7 +157,7 @@ fn memo_previous(app: AppHandle) -> Result<Option<String>, String> {
             return Ok(Some(last));
         }
     }
-    let listing = vault::list(&data, &root).map_err(|e| e.to_string())?;
+    let listing = vault::list(&cache(&app)?, &root).map_err(|e| e.to_string())?;
     Ok(listing.memos.into_iter().next().map(|m| m.id))
 }
 
@@ -163,7 +200,7 @@ fn memo_read(id: String) -> Result<Objects, String> {
 
 #[tauri::command(async)]
 fn thumb_save(app: AppHandle, id: String, data: String) -> Result<(), String> {
-    vault::save_thumb(&self::data(&app)?, &id, &data)
+    vault::save_thumb(&cache(&app)?, &id, &data)
 }
 
 #[tauri::command(async)]
@@ -321,8 +358,18 @@ struct Told {
 fn tell(app: &AppHandle, event: Event) {
     let (name, id, objects, path) = match event {
         Event::Reloaded { id, objects } => ("memo-reloaded", id, Some(objects), None),
-        Event::Moved { id, path } => ("memo-moved", id, None, Some(path)),
-        Event::Failed { id } => ("memo-failed", id, None, None),
+        Event::Moved { id, path } => {
+            // Neither the name nor the folder of a memo goes into the log
+            app.diag().warn(
+                "memo",
+                "a memo could not be read and is saved as another one",
+            );
+            ("memo-moved", id, None, Some(path))
+        }
+        Event::Failed { id } => {
+            app.diag().warn("memo", "a memo could not be written");
+            ("memo-failed", id, None, None)
+        }
         Event::Saved { id } => ("memo-saved", id, None, None),
     };
     if let Err(error) = app.emit(name, Told { id, objects, path }) {
@@ -354,14 +401,37 @@ pub fn run() {
     #[cfg(windows)]
     jumplist::set_app_id(&context.config().identifier);
 
+    #[cfg(desktop)]
+    let paths = home().expect("failed to find the app's folder");
+
     let builder = tauri::Builder::default()
         .with_single_instance_args(|_app, _args| {
             #[cfg(desktop)]
             second_launch(_app, _args);
         })
-        .setup(|app| {
+        .with_platform(DEFAULT_GLOBAL_NAME, &PlatformInfo::detect())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_diag::init(diag_config()))
+        .plugin(tauri_plugin_pinohub::init())
+        // The theme shared by the apps (on a phone, pinohub has the files)
+        .plugin(tauri_plugin_theme::init(APP_ID))
+        // Desktop updater (updater and process plugins). No-op on Android.
+        .with_updater();
+
+    #[cfg(desktop)]
+    let builder = builder.with_window_state_at(paths.window_state_json());
+
+    let builder = builder
+        // Saves before an update and brings the screen back. After the single-instance and window-state plugins
+        .plugin(tauri_plugin_update_restart::init(APP_ID))
+        .setup(move |app| {
             let handle = app.handle().clone();
-            let data = app.path().app_data_dir()?;
+            #[cfg(target_os = "android")]
+            let paths = home(&android::files_dir(&handle))?;
+            // What the app manages goes into `app/`, when that is there
+            app_paths::fs::ensure_dir(&paths.app_dir())?;
+            let data = paths.local_dir();
+            app.manage(Home(paths));
             app.manage(Store::new(
                 data.join("journal"),
                 move || vault::folder(&data).map(PathBuf::from),
@@ -409,6 +479,7 @@ pub fn run() {
 
     #[cfg(target_os = "android")]
     let builder = builder
+        .plugin(tauri_plugin_apk_updater::init())
         .plugin(tauri_plugin_shizuku::init())
         .plugin(android::init());
 

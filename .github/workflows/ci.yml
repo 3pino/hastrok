@@ -14,7 +14,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # check-app comes with the entry in 3pino/works apps.json, before the first release
   test:
     runs-on: ubuntu-26.04
     steps:
@@ -22,6 +21,8 @@ jobs:
       - run: npx --yes -p github:3pino/works#v0.29.4 check-docs
       - run: npx --yes -p github:3pino/works#v0.29.4 check-typos
       - run: npx --yes -p github:3pino/works#v0.29.4 check-pins
+      # Icon, hue, identifier, signing key and platforms against works' apps.json
+      - run: npx --yes -p github:3pino/works#v0.29.4 check-app hastrok
       - run: npx --yes -p github:3pino/works#v0.29.4 release-version check
       - uses: actions/setup-node@v7
         with:

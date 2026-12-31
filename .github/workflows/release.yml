@@ -1,0 +1,76 @@
+# A tag (v0.1.0 and the like) builds every platform and publishes a GitHub release. A version X.Y.Z-beta.N is
+# published as a pre-release. The tag's version must be the one in the files of scripts/version-files.txt
+# (`release-version bump`). The common steps are 3pino/works' docs/release.md.
+#
+# Signing (GitHub Secrets; the originals are in ~/.config/hastrok-keys/, see CONTRIBUTING.md):
+#   TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD: the desktop update (the app holds the public key)
+#   ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD: the APK (only the same key installs over it)
+name: Release
+
+# Run by hand (workflow_dispatch), it only builds: no release is made and nothing is attached.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-26.04
+    outputs:
+      release_id: ${{ steps.create.outputs.release-id }}
+      version: ${{ steps.create.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: create
+        uses: 3pino/works/.github/actions/release-create@v0.29.4
+        with:
+          app: hastrok
+
+  desktop:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: 3pino/works/.github/actions/tauri-build@v0.29.4
+        with:
+          job: desktop-release
+          app: hastrok
+          version: ${{ needs.create-release.outputs.version }}
+          release-id: ${{ needs.create-release.outputs.release_id }}
+          project-path: app
+          cache-key: release-desktop
+          tauri-signing-private-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          tauri-signing-private-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  android:
+    needs: create-release
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: 3pino/works/.github/actions/tauri-build@v0.29.4
+        with:
+          job: android-release
+          app: hastrok
+          version: ${{ needs.create-release.outputs.version }}
+          project-path: app
+          cache-key: release-android
+          sdk-packages: platforms;android-36 platforms;android-37.0 build-tools;36.0.0
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+  publish:
+    needs: [create-release, desktop, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: 3pino/works/.github/actions/release-publish@v0.29.4
+        with:
+          app: hastrok
+          version: ${{ needs.create-release.outputs.version }}

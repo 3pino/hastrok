@@ -17,6 +17,11 @@ import app.tauri.plugin.Plugin
 @TauriPlugin
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
+  fun filesDir(invoke: Invoke) {
+    invoke.resolve(JSObject().put("filesDir", activity.filesDir.absolutePath))
+  }
+
+  @Command
   fun takeLaunch(invoke: Invoke) {
     val result = JSObject()
     MainActivity.launch?.let { result.put("action", it) }

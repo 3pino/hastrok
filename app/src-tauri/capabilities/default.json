@@ -3,5 +3,12 @@
   "identifier": "default",
   "description": "Main window permissions",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "opener:allow-open-url",
+    "opener:allow-default-urls",
+    "diag:default",
+    "theme:default",
+    "update-restart:default"
+  ]
 }
