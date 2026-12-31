@@ -21,7 +21,7 @@
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
   import { clear, contentOf, drawSegments, setView, thumbnail } from '../lib/render';
   import { LinePicture, type Camera } from '../lib/picture';
-  import { middle, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
+  import { inSight, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, savePen } from '../lib/penState';
   import { isAndroid, memos, onMemoEvents, onPenButton, watch } from '../lib/native';
@@ -51,12 +51,15 @@
   let colors = $state.raw(kept.colors);
   let color = $state(kept.color);
   let width = $state(kept.width);
-  /** The popup that changes the pen: where it was asked for, and what the pen has moved to. */
-  let menu = $state.raw<{ from: Point; hovered: Choice | null } | null>(null);
+  /** The popup that changes the pen. `from` is where it was asked for: on the paper, or with the button on the screen. */
+  type Menu = { from: Point; onPaper: boolean; hovered: Choice | null };
+  let menu = $state.raw<Menu | null>(null);
   /** The colours to choose from, where the popup was. */
   let palette = $state.raw<Point | null>(null);
   let paper = $state.raw({ width: 0, height: 0 });
   const arm = $derived(rightArm(colors.length, paper.width));
+  /** Where the middle of the popup is shown. */
+  const placeOf = (m: Menu) => (m.onPaper ? m.from : inSight(m.from, paper, arm));
   let penSeen = $state(penUsed);
   const needsMove = $derived(navigator.maxTouchPoints === 0 && penSeen);
   let canUndo = $state(false);
@@ -443,7 +446,7 @@
     const eraserEnd = e.pointerType === 'pen' && (e.buttons & 32) !== 0;
     if (button) {
       drag = { kind: 'menu', pointer: e.pointerId };
-      openMenu(at);
+      openMenu(at, true);
     } else if (e.button === 1 || tool === 'move') {
       drag = { kind: 'pan', pointer: e.pointerId, last: at };
     } else if (tool === 'eraser' || eraserEnd) {
@@ -517,12 +520,11 @@
     const touched = contact;
     contact = null;
     if (done.kind === 'menu') {
-      // Nothing picked: the popup stays, to be pressed
-      hover(position(e));
-      if (menu?.hovered) choose(menu.hovered);
+      lift(position(e));
       return;
     }
     // The signal of the pen's button may still come for this touch (Android)
+    if (touched) touched.at = position(e);
     ended = touched;
     const redoable = future;
     const change = finish(done, isAndroid && touched ? touched.downAt + LATEST : 0);
@@ -556,8 +558,9 @@
 
   // ---- the popup ----
 
-  function openMenu(from: Point) {
-    menu = { from, hovered: null };
+  function openMenu(from: Point, onPaper: boolean) {
+    // A pen on the paper is on the middle until it moves
+    menu = { from, onPaper, hovered: onPaper ? { kind: 'tool' } : null };
     palette = null;
     ended = null;
   }
@@ -571,13 +574,19 @@
   function hover(at: Point) {
     if (!menu) return;
     const hovered = pick(at.x - menu.from.x, at.y - menu.from.y, arm);
-    if (!sameChoice(hovered, menu.hovered)) menu = { from: menu.from, hovered };
+    if (!sameChoice(hovered, menu.hovered)) menu = { ...menu, hovered };
+  }
+
+  /** The pen that opened the popup is lifted: what it is on is taken. Nothing there: the popup stays, to be pressed. */
+  function lift(at: Point) {
+    hover(at);
+    if (menu?.hovered) choose(menu.hovered);
   }
 
   const keep = () => savePen({ colors, color, width });
 
   function choose(choice: Choice) {
-    const at = menu && middle(menu.from, paper, arm);
+    const at = menu && placeOf(menu);
     closeMenus();
     if (choice.kind === 'add') {
       palette = at;
@@ -614,7 +623,7 @@
     }
     rect = area.getBoundingClientRect();
     const button = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu({ x: button.x + button.width / 2 - rect.left, y: button.y + button.height / 2 - rect.top });
+    openMenu({ x: button.x + button.width / 2 - rect.left, y: button.y + button.height / 2 - rect.top }, false);
   }
 
   /** Take back what the touch on the paper has done so far, as if it had not touched. */
@@ -661,14 +670,17 @@
       const pointer = drag!.pointer;
       abandon(drag!, touching!);
       drag = { kind: 'menu', pointer };
-      openMenu(touching!.from);
+      openMenu(touching!.from, true);
       // The pen may have moved on already: then that is picked
       hover(touching!.at);
     } else if (which === 'ended') {
       retract(before!);
       ended = null;
-      // The pen is up, so the popup waits to be pressed. Not over a line that is being written by now
-      if (!drag) openMenu(before!.from);
+      // The pen is up already: the same as lifting it now. Not over a line that is being written by now
+      if (!drag) {
+        openMenu(before!.from, true);
+        lift(before!.at);
+      }
     }
   }
 
@@ -817,7 +829,7 @@
     </div>
     {#if menu}
       <PenMenu
-        at={middle(menu.from, paper, arm)}
+        at={placeOf(menu)}
         {arm}
         {colors}
         {color}

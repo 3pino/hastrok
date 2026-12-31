@@ -1,5 +1,5 @@
-// The popup that changes the pen: the thickness above, the colours to the right, the eraser below. What a
-// movement picks is counted from where the pen touched, so it holds wherever the popup had to be shown.
+// The popup that changes the pen: the thickness above, the colours to the right, the eraser in the middle.
+// What a movement picks is counted from where the pen touched.
 
 export const SIZES = [
   { name: '細', value: 1.5, dot: 3 },
@@ -29,10 +29,9 @@ export const STEP = 46;
 export const HALF = 31;
 const CORNER = 22;
 const INNER_CORNER = 9;
-/** From the popup to the edge of the paper, at least. */
+/** From a popup that is moved into sight to the edge of the paper, at least. */
 const MARGIN = 6;
 const UP = 3 * STEP + 28;
-const DOWN = STEP + 36;
 
 export type Choice =
   | { kind: 'size'; index: number }
@@ -58,14 +57,14 @@ export const armPlace = (index: number, arm: Arm): Point => ({
   y: Math.floor(index / arm.columns) * STEP,
 });
 
-/** From the middle to where the eraser is: a little further down, or level with the second row of the right arm. */
-export const toolY = (arm: Arm) => (arm.rows > 1 ? STEP : STEP + 4);
-
 const rightEnd = (arm: Arm) => HALF + arm.columns * STEP + 4;
-const bottom = (arm: Arm) => Math.max(DOWN, (arm.rows - 1) * STEP + HALF);
+const bottom = (arm: Arm) => (arm.rows - 1) * STEP + HALF;
 
-/** Where the middle of the popup goes: at the touched point, moved as far as it takes to show all of it. */
-export function middle(at: Point, paper: { width: number; height: number }, arm: Arm): Point {
+/**
+ * Where the middle of the popup goes when it must be seen whole: at the point, moved as far as that takes. Only for
+ * the popup asked for with a button on the screen; a touch on the paper puts the middle right where it was.
+ */
+export function inSight(at: Point, paper: { width: number; height: number }, arm: Arm): Point {
   return {
     x: Math.max(HALF + MARGIN, Math.min(at.x, paper.width - rightEnd(arm) - MARGIN)),
     y: Math.max(UP + MARGIN, Math.min(at.y, paper.height - bottom(arm) - MARGIN)),
@@ -74,9 +73,9 @@ export function middle(at: Point, paper: { width: number; height: number }, arm:
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-/** What moving the pen this far from where it touched picks. Nothing near the middle and to the left. */
+/** What moving the pen this far from where it touched picks: the eraser without moving, nothing to the left or down. */
 export function pick(dx: number, dy: number, arm: Arm): Choice | null {
-  if (Math.hypot(dx, dy) < STEP * 0.55) return null;
+  if (Math.hypot(dx, dy) < STEP * 0.55) return { kind: 'tool' };
   // With more rows than one, moving to the right and down reaches the rows below the first
   const inRows = arm.rows > 1 && dx > HALF && dy >= -STEP / 2 && dy < (arm.rows - 0.5) * STEP;
   if (inRows || Math.abs(dx) > Math.abs(dy)) {
@@ -86,7 +85,7 @@ export function pick(dx: number, dy: number, arm: Arm): Choice | null {
     const index = Math.min(arm.items - 1, row * arm.columns + column);
     return index === arm.items - 1 ? { kind: 'add' } : { kind: 'color', index };
   }
-  if (dy > 0) return { kind: 'tool' };
+  if (dy > 0) return null;
   return { kind: 'size', index: clamp(Math.round(-dy / STEP) - 1, 0, SIZES.length - 1) };
 }
 
@@ -104,6 +103,5 @@ export function outline(arm: Arm): string {
   const b = bottom(arm);
   const top = `M${-w} ${-UP + r}a${r} ${r} 0 0 1 ${r} ${-r}h${2 * (w - r)}a${r} ${r} 0 0 1 ${r} ${r}V${-w - c}q0 ${c} ${c} ${c}H${e - r}a${r} ${r} 0 0 1 ${r} ${r}`;
   // Rows below the first fill the corner between the two arms
-  if (arm.rows > 1) return `${top}V${b - r}a${r} ${r} 0 0 1 ${-r} ${r}H${-w + r}a${r} ${r} 0 0 1 ${-r} ${-r}Z`;
-  return `${top}v${2 * (w - r)}a${r} ${r} 0 0 1 ${-r} ${r}H${w + c}q${-c} 0 ${-c} ${c}V${b - r}a${r} ${r} 0 0 1 ${-r} ${r}h${-2 * (w - r)}a${r} ${r} 0 0 1 ${-r} ${-r}Z`;
+  return `${top}V${b - r}a${r} ${r} 0 0 1 ${-r} ${r}H${-w + r}a${r} ${r} 0 0 1 ${-r} ${-r}Z`;
 }
