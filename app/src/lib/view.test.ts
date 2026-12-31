@@ -27,6 +27,13 @@ describe('view', () => {
     expect(toWorld(shown, { x: 416, y: 316 })).toEqual({ x: 700, y: 100 });
   });
 
+  it('leaves the top free when asked', () => {
+    expect(fit({ minX: 5, minY: 5, maxX: 100, maxY: 100 }, 800, 600, 52)).toEqual({ scale: 1, x: 347.5, y: 273.5 });
+    const shown = fit({ minX: 0, minY: 0, maxX: 100, maxY: 1096 }, 800, 600, 52);
+    expect(shown.scale).toBeCloseTo(516 / 1096);
+    expect(shown.y).toBeCloseTo(68);
+  });
+
   it('does not enlarge a small memo away from the screen', () => {
     expect(fit({ minX: -20, minY: 0, maxX: 0, maxY: 20 }, 800, 600).scale).toBe(1);
   });

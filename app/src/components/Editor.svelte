@@ -8,8 +8,10 @@
   import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import Eraser from '@lucide/svelte/icons/eraser';
+  import Minus from '@lucide/svelte/icons/minus';
   import Move from '@lucide/svelte/icons/move';
   import Pen from '@lucide/svelte/icons/pen';
+  import Plus from '@lucide/svelte/icons/plus';
   import Redo2 from '@lucide/svelte/icons/redo-2';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Undo2 from '@lucide/svelte/icons/undo-2';
@@ -17,11 +19,14 @@
   import Palette from './Palette.svelte';
   import PenMenu from './PenMenu.svelte';
   import ReloadButton from './ReloadButton.svelte';
+  import ViewMenu from './ViewMenu.svelte';
   import { applyChange, hits, invert, newId, pointCount, removal, type Change, type Placed, type Stroke } from '../lib/model';
   import { encodeChange, fromObjects, round } from '../lib/format';
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
   import { clear, contentOf, drawSegments, setView, thumbnail } from '../lib/render';
   import { LinePicture, type Camera } from '../lib/picture';
+  import { drawGrid } from '../lib/grid';
+  import { loadPaper, savePaper } from '../lib/paper';
   import { inSight, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, savePen } from '../lib/penState';
@@ -47,6 +52,10 @@
   const ERASER_RADIUS = 8;
   /** How long the tool taken up is shown, ms. The same in the style. */
   const SHOWN_MS = 600;
+  /** How much of the top of the paper the toolbar lies over. */
+  const TOOLBAR = 52;
+  /** One press of "＋"; "－" goes back by as much. */
+  const ZOOM_STEP = 1.25;
   const SAVE_FAILED = '保存できませんでした';
 
   let tool = $state<'pen' | 'eraser' | 'move'>('pen');
@@ -59,6 +68,11 @@
   let menu = $state.raw<Menu | null>(null);
   /** The colours to choose from, where the popup was. */
   let palette = $state.raw<Point | null>(null);
+  /** What changes how the paper is shown, under the zoom in the toolbar. */
+  let viewMenu = $state.raw<Point | null>(null);
+  let grid = $state(loadPaper().grid);
+  /** The zoom, as shown in the toolbar. */
+  let percent = $state(100);
   /** The pen or the eraser just taken up on the paper, shown there: a quick tap hardly shows the popup. */
   let taken = $state.raw<{ at: Point; tool: 'pen' | 'eraser'; count: number } | null>(null);
   let takenTimer = 0;
@@ -74,6 +88,7 @@
   let message = $state('');
 
   let area: HTMLDivElement;
+  let squares: HTMLCanvasElement;
   let base: HTMLCanvasElement;
   let live: HTMLCanvasElement;
 
@@ -122,7 +137,24 @@
   const context = (canvas: HTMLCanvasElement) => canvas.getContext('2d')!;
 
   const camera = (): Camera => ({ scale: view.scale * dpr, x: Math.round(view.x * dpr), y: Math.round(view.y * dpr) });
-  const compose = () => picture.compose(context(base), camera());
+
+  /** What the squares were last drawn for. */
+  let squared = '';
+
+  function drawSquares() {
+    const key = grid ? `${view.scale},${view.x},${view.y},${dpr},${squares.width},${squares.height}` : '';
+    if (key === squared) return;
+    squared = key;
+    if (grid) drawGrid(context(squares), view, dpr, getComputedStyle(area).getPropertyValue('--paper-grid'));
+    else clear(context(squares));
+  }
+
+  /** Show the paper for the view as it is now. */
+  function compose() {
+    drawSquares();
+    picture.compose(context(base), camera());
+    percent = Math.round(view.scale * 100);
+  }
 
   let frame = 0;
   let lastTick = 0;
@@ -150,10 +182,12 @@
   function resize() {
     rect = area.getBoundingClientRect();
     dpr = window.devicePixelRatio;
-    for (const canvas of [base, live]) {
+    for (const canvas of [squares, base, live]) {
       canvas.width = Math.round(rect.width * dpr);
       canvas.height = Math.round(rect.height * dpr);
     }
+    // A canvas of a new size is empty
+    squared = '';
     if (!placed && rect.width > 0) {
       view = fit(contentOf(strokes), rect.width, rect.height);
       placed = true;
@@ -427,7 +461,7 @@
     if (e.pointerType === 'pen') seePen();
     // Never over what is being written
     taken = null;
-    if (menu || palette) {
+    if (menu || palette || viewMenu) {
       // A press outside the popup only closes it: it draws nothing
       closeMenus();
       ended = null;
@@ -569,13 +603,13 @@
   function openMenu(from: Point, onPaper: boolean) {
     // A pen on the paper is on the middle until it moves
     menu = { from, onPaper, hovered: onPaper ? { kind: 'tool' } : null };
-    palette = null;
+    palette = viewMenu = null;
     ended = null;
   }
 
-  /** Close the popup and the colours, changing nothing. */
+  /** Close the popup, the colours and what the zoom opened, changing nothing. */
   function closeMenus() {
-    menu = palette = null;
+    menu = palette = viewMenu = null;
     if (drag?.kind === 'menu') drag = null;
   }
 
@@ -702,6 +736,35 @@
     }
   }
 
+  // ---- how the paper is shown ----
+
+  /** Change the view, except while the pen is on the paper: what it does there goes by the view. */
+  function look(next: View) {
+    if (drag) return;
+    view = next;
+    schedule();
+  }
+
+  const zoomBy = (factor: number) => look(zoomAt(view, { x: rect.width / 2, y: rect.height / 2 }, factor));
+  const fitAll = () => look(fit(contentOf(strokes), rect.width, rect.height, TOOLBAR));
+
+  function toggleGrid() {
+    grid = !grid;
+    savePaper({ grid });
+    schedule();
+  }
+
+  function toggleViewMenu(e: MouseEvent) {
+    if (viewMenu) {
+      closeMenus();
+      return;
+    }
+    closeMenus();
+    rect = area.getBoundingClientRect();
+    const button = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    viewMenu = { x: button.x + button.width / 2 - rect.left, y: TOOLBAR };
+  }
+
   let beforeMove: 'pen' | 'eraser' = 'pen';
 
   function toggleMove() {
@@ -719,7 +782,7 @@
   }
 
   /** How often back can be used here. */
-  export const depth = () => (menu || palette ? 1 : 0);
+  export const depth = () => (menu || palette || viewMenu ? 1 : 0);
   export const back = () => closeMenus();
 
   function wheel(e: WheelEvent) {
@@ -805,6 +868,7 @@
       role="application"
       aria-label="手書き"
     >
+      <canvas bind:this={squares}></canvas>
       <canvas bind:this={base}></canvas>
       <canvas bind:this={live}></canvas>
     </div>
@@ -824,6 +888,11 @@
       {#if needsMove || tool === 'move'}
         <IconButton label="移動" icon={Move} iconSize={20} active={tool === 'move'} aria-pressed={tool === 'move'} onclick={toggleMove} />
       {/if}
+      <div class="zoom">
+        <IconButton label="縮小" icon={Minus} iconSize={20} onclick={() => { closeMenus(); zoomBy(1 / ZOOM_STEP); }} />
+        <button type="button" class="percent" aria-label="表示" aria-expanded={viewMenu !== null} onclick={toggleViewMenu}>{percent}%</button>
+        <IconButton label="拡大" icon={Plus} iconSize={20} onclick={() => { closeMenus(); zoomBy(ZOOM_STEP); }} />
+      </div>
       <IconButton label="元に戻す" icon={Undo2} iconSize={20}
         disabled={!canUndo}
         onclick={() => {
@@ -860,6 +929,9 @@
     {/if}
     {#if palette}
       <Palette at={palette} {paper} {colors} ontoggle={toggle} />
+    {/if}
+    {#if viewMenu}
+      <ViewMenu at={viewMenu} {paper} {grid} onreset={() => zoomBy(1 / view.scale)} onfit={fitAll} ongrid={toggleGrid} />
     {/if}
     {#if taken}
       {#key taken.count}
@@ -942,6 +1014,45 @@
     display: block;
     aspect-ratio: 1;
     border-radius: var(--radius-pill);
+  }
+
+  .zoom {
+    display: flex;
+    align-items: center;
+    margin-right: var(--space-2);
+  }
+
+  .zoom :global(.icon-btn) {
+    width: 34px;
+  }
+
+  .percent {
+    width: 52px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--paper-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  @media (hover: hover) {
+    .percent:hover {
+      background: var(--paper-hover);
+    }
+  }
+
+  /* A narrow window keeps the number; two fingers or Ctrl and the wheel zoom */
+  @media (max-width: 420px) {
+    .zoom :global(.icon-btn) {
+      display: none;
+    }
   }
 
   /* Where the pen touched, for a moment */

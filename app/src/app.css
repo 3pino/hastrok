@@ -11,6 +11,7 @@
   --paper-line: #c3c7cd;
   --paper-hover: #e3ebf8;
   --paper-mark: #1a73e8;
+  --paper-grid: #dfe1e5;
   /* The card under a finger, smaller and just above it: the folders it is dropped on are small */
   --ghost-y: -44px;
   --ghost-w-touch-max: 240px;
