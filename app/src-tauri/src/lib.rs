@@ -5,6 +5,7 @@ mod files;
 #[cfg(windows)]
 mod jumplist;
 mod memos;
+mod prefs;
 mod vault;
 mod watch;
 
@@ -13,7 +14,7 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::value::RawValue;
+use serde_json::{value::RawValue, Map, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_kit::{
     app_paths::{self, AppPaths, WorksHome},
@@ -74,7 +75,12 @@ fn second_launch(app: &AppHandle, args: Vec<String>) {
     }
 }
 
-/// Where the settings of this device and the changes not yet written are.
+/// The settings, as the other 3pino Works apps keep theirs.
+fn settings_file(app: &AppHandle) -> PathBuf {
+    app.state::<Home>().0.settings_jsonc()
+}
+
+/// Where the records of this device and the changes not yet written are.
 fn data(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.state::<Home>().0.local_dir())
 }
@@ -129,7 +135,7 @@ fn memo_new(
     folder: Option<String>,
 ) -> Result<String, String> {
     let root = saving_folder(&app)?;
-    let folder = folder.unwrap_or_else(|| vault::new_memo_folder(&root));
+    let folder = folder.unwrap_or_else(|| vault::new_memo_folder(&settings_file(&app), &root));
     let mut dir = files::resolve(&root, &folder).map_err(|e| e.to_string())?;
     // A file in the way: the memo must still go somewhere
     if dir.is_file() {
@@ -227,14 +233,28 @@ fn folder_pick(app: AppHandle) -> Result<Option<String>, String> {
 
 #[tauri::command(async)]
 fn new_folder_get(app: AppHandle) -> Result<String, String> {
-    Ok(vault::new_memo_folder(&saving_folder(&app)?))
+    Ok(vault::new_memo_folder(
+        &settings_file(&app),
+        &saving_folder(&app)?,
+    ))
 }
 
 #[tauri::command(async)]
 fn new_folder_set(app: AppHandle, folder: String) -> Result<(), String> {
     let root = saving_folder(&app)?;
     files::resolve(&root, &folder).map_err(|e| e.to_string())?;
-    vault::set_new_memo_folder(&root, &folder).map_err(|e| e.to_string())
+    vault::set_new_memo_folder(&settings_file(&app), &folder)
+}
+
+/// What is kept of the pen and the paper.
+#[tauri::command(async)]
+fn prefs_get(app: AppHandle) -> Result<Map<String, Value>, String> {
+    Ok(prefs::get(&settings_file(&app), &data(&app)?))
+}
+
+#[tauri::command(async)]
+fn prefs_set(app: AppHandle, changed: Map<String, Value>) -> Result<(), String> {
+    prefs::set(&settings_file(&app), &data(&app)?, changed)
 }
 
 #[tauri::command(async)]
@@ -250,7 +270,9 @@ fn item_rename(app: AppHandle, store: Memos, path: String, name: String) -> Resu
     Ok(new)
 }
 
+/// What is remembered by its path goes along with what was renamed or moved.
 fn moved(app: &AppHandle, root: &Path, from: &str, to: &str) -> Result<(), String> {
+    vault::moved_new_memo_folder(&settings_file(app), root, from, to);
     let at = |path| files::resolve(root, path).map_err(|e| e.to_string());
     vault::moved_last(&data(app)?, &at(from)?, &at(to)?);
     Ok(())
@@ -494,6 +516,8 @@ pub fn run() {
             launch_take,
             watch,
             bars_set,
+            prefs_get,
+            prefs_set,
         ]);
 
     #[cfg(desktop)]

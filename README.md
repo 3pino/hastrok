@@ -1,6 +1,6 @@
 # Hastrok
 
-最終更新: v0.0.2-beta.3
+最終更新: v0.0.2-beta.4
 
 起動してすぐ手書きできるメモアプリです（[3pino Works](https://github.com/3pino/works)）。対応は Android・Windows・Linux です。
 
@@ -38,6 +38,10 @@
 2. 「新しい白紙」で書きます。線は、書くたびに保存します。
 
 Lenovo Tab Pen Plus は、タブレットの設定の「クイックノート」をオフにしてください。
+
+## 設定ファイル
+
+新しいメモの保存先、背景、方眼、色は、`~/.3pino-works/hastrok/settings.jsonc` に保存します。Windows は `%USERPROFILE%\.3pino-works\hastrok\`、Android はアプリの中です。
 
 ## 開発
 

@@ -1,5 +1,5 @@
-//! The folder the memos are saved in (normally an Obsidian vault): the memos and folders found in it, the
-//! settings kept in it, and the pictures for the list, which are kept in the app's own folder.
+//! The folder the memos are saved in (normally an Obsidian vault): the memos and folders found in it, where new
+//! memos go, and the pictures for the list, which are kept in the app's own folder.
 
 use std::{
     fs, io,
@@ -13,12 +13,14 @@ use serde_json::{Map, Value};
 use crate::{
     files,
     memos::{file_key, write_file, SUFFIX},
+    prefs,
 };
 
 /// Where new memos go, inside the Vault, when nothing else is set.
 pub const DEFAULT_NEW_MEMOS: &str = "hastrok";
 
-/// The settings that belong to the Vault, shared by every device that syncs it.
+/// Up to v0.0.2-beta.3 the folder for new memos was kept in the Vault. It is read there once; the file is left
+/// for the devices which have an earlier version.
 const VAULT_SETTINGS: &str = ".hastrok/settings.json";
 const NEW_MEMO_FOLDER: &str = "newMemoFolder";
 
@@ -180,29 +182,51 @@ pub fn moved_last(data: &Path, from: &Path, to: &Path) {
     }
 }
 
-fn vault_settings(root: &Path) -> io::Result<Map<String, Value>> {
-    match fs::read(root.join(VAULT_SETTINGS)) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
-        Err(e) => Err(e),
+fn earlier_new_memo_folder(root: &Path) -> Option<String> {
+    let bytes = fs::read(root.join(VAULT_SETTINGS)).ok()?;
+    let settings: Map<String, Value> = serde_json::from_slice(&bytes).ok()?;
+    settings.get(NEW_MEMO_FOLDER)?.as_str().map(str::to_owned)
+}
+
+/// The folder new memos go to, inside the Vault; empty for the Vault itself. It need not exist. `settings` is the
+/// app's file of settings.
+pub fn new_memo_folder(settings: &Path, root: &Path) -> String {
+    let inside = |folder: &String| files::resolve(root, folder).is_ok();
+    match prefs::entries(settings).get(NEW_MEMO_FOLDER) {
+        Some(set) => set.as_str().map(str::to_owned).filter(inside),
+        None => earlier_new_memo_folder(root)
+            .filter(inside)
+            .inspect(|earlier| {
+                let value = earlier.as_str().into();
+                if let Err(error) = prefs::set_setting(settings, NEW_MEMO_FOLDER, &value) {
+                    eprintln!("failed to take over the folder for new memos: {error}");
+                }
+            }),
     }
+    .unwrap_or_else(|| DEFAULT_NEW_MEMOS.into())
 }
 
-/// The folder new memos go to, inside the Vault; empty for the Vault itself. It need not exist.
-pub fn new_memo_folder(root: &Path) -> String {
-    vault_settings(root)
-        .ok()
-        .and_then(|s| s.get(NEW_MEMO_FOLDER)?.as_str().map(str::to_owned))
-        .filter(|folder| files::resolve(root, folder).is_ok())
-        .unwrap_or_else(|| DEFAULT_NEW_MEMOS.into())
+pub fn set_new_memo_folder(settings: &Path, folder: &str) -> Result<(), String> {
+    prefs::set_setting(settings, NEW_MEMO_FOLDER, &folder.into())
 }
 
-pub fn set_new_memo_folder(root: &Path, folder: &str) -> io::Result<()> {
-    // A file that cannot be read is not written over: it may hold what a later version put there
-    let mut settings = vault_settings(root)?;
-    settings.insert(NEW_MEMO_FOLDER.into(), folder.into());
-    let text = serde_json::to_string_pretty(&settings)?;
-    write_file(&root.join(VAULT_SETTINGS), text.as_bytes())
+/// The folder for new memos goes along when it, or a folder it is in, was renamed or moved. `from` and `to` are
+/// paths inside the Vault.
+pub fn moved_new_memo_folder(settings: &Path, root: &Path, from: &str, to: &str) {
+    let chosen = new_memo_folder(settings, root);
+    let moved = if chosen == from {
+        Some(to.to_owned())
+    } else {
+        chosen
+            .strip_prefix(&format!("{from}/"))
+            .map(|rest| format!("{to}/{rest}"))
+    };
+    if let Some(folder) = moved {
+        // The move is done; new memos would only go to the old place again
+        if let Err(error) = set_new_memo_folder(settings, &folder) {
+            eprintln!("failed to save the folder for new memos: {error}");
+        }
+    }
 }
 
 fn thumb_path(cache: &Path, id: &str) -> PathBuf {
@@ -412,23 +436,52 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_folder_for_new_memos_in_the_vault() {
-        let vault = temporary("setting");
-        assert_eq!(new_memo_folder(&vault), "hastrok");
-        set_new_memo_folder(&vault, "手書き/メモ").unwrap();
-        assert_eq!(new_memo_folder(&vault), "手書き/メモ");
-        set_new_memo_folder(&vault, "").unwrap();
-        assert_eq!(new_memo_folder(&vault), "");
-        // What else is in the file stays; a folder outside the Vault is not taken
-        let file = vault.join(VAULT_SETTINGS);
-        fs::write(&file, r#"{"later":1,"newMemoFolder":"../out"}"#).unwrap();
-        assert_eq!(new_memo_folder(&vault), "hastrok");
-        set_new_memo_folder(&vault, "a").unwrap();
-        assert!(fs::read_to_string(&file).unwrap().contains("\"later\": 1"));
-        // One that cannot be read is left as it is
-        fs::write(&file, "{").unwrap();
-        assert!(set_new_memo_folder(&vault, "b").is_err());
-        assert_eq!(fs::read_to_string(&file).unwrap(), "{");
-        fs::remove_dir_all(&vault).unwrap();
+    fn keeps_the_folder_for_new_memos_in_the_settings() {
+        let root = temporary("setting");
+        let (vault, settings) = (root.join("vault"), root.join("app/settings.jsonc"));
+        fs::create_dir_all(&vault).unwrap();
+        assert_eq!(new_memo_folder(&settings, &vault), "hastrok");
+        set_new_memo_folder(&settings, "手書き/メモ").unwrap();
+        assert_eq!(new_memo_folder(&settings, &vault), "手書き/メモ");
+        set_new_memo_folder(&settings, "").unwrap();
+        assert_eq!(new_memo_folder(&settings, &vault), "");
+        // A folder outside the Vault is not taken
+        set_new_memo_folder(&settings, "../out").unwrap();
+        assert_eq!(new_memo_folder(&settings, &vault), "hastrok");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn moves_the_folder_for_new_memos_along() {
+        let root = temporary("along");
+        let settings = root.join("settings.jsonc");
+        moved_new_memo_folder(&settings, &root, "other", "x");
+        assert_eq!(new_memo_folder(&settings, &root), "hastrok");
+        moved_new_memo_folder(&settings, &root, "hastrok", "メモ");
+        assert_eq!(new_memo_folder(&settings, &root), "メモ");
+        moved_new_memo_folder(&settings, &root, "メモ", "f/メモ");
+        assert_eq!(new_memo_folder(&settings, &root), "f/メモ");
+        moved_new_memo_folder(&settings, &root, "f", "g");
+        assert_eq!(new_memo_folder(&settings, &root), "g/メモ");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn takes_the_folder_for_new_memos_over_from_the_vault() {
+        let root = temporary("earlier");
+        let (vault, settings) = (root.join("vault"), root.join("app/settings.jsonc"));
+        let earlier = vault.join(VAULT_SETTINGS);
+        fs::create_dir_all(earlier.parent().unwrap()).unwrap();
+        fs::write(&earlier, r#"{"newMemoFolder":"a/b"}"#).unwrap();
+        assert_eq!(new_memo_folder(&settings, &vault), "a/b");
+        // The settings have it from then on; the file in the Vault stays as it was
+        fs::write(&earlier, r#"{"newMemoFolder":"c"}"#).unwrap();
+        assert_eq!(new_memo_folder(&settings, &vault), "a/b");
+        set_new_memo_folder(&settings, "d").unwrap();
+        assert_eq!(
+            fs::read_to_string(&earlier).unwrap(),
+            r#"{"newMemoFolder":"c"}"#
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 }

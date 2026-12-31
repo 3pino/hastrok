@@ -122,6 +122,12 @@ export function onPenButton(used: (age: number) => void): () => void {
   return () => window.removeEventListener('hastrok-pen-button', listener);
 }
 
+/** What is kept of the pen and the paper, by name (`prefs.ts`). */
+export const prefs = {
+  get: () => invoke<Record<string, unknown>>('prefs_get'),
+  set: (changed: Record<string, unknown>) => invoke<void>('prefs_set', { changed }),
+};
+
 let bars: Promise<unknown> = Promise.resolve();
 
 /**
