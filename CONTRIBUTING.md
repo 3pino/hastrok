@@ -17,11 +17,11 @@ Hastrok の開発・確認・リリースの手順です。利用の説明は [R
 
 ```sh
 git config core.hooksPath .githooks   # 一度だけ
-npx --yes -p github:3pino/works#v0.29.5 check-docs
-npx --yes -p github:3pino/works#v0.29.5 check-typos
-npx --yes -p github:3pino/works#v0.29.5 check-pins --strict
-npx --yes -p github:3pino/works#v0.29.5 check-app hastrok
-npx --yes -p github:3pino/works#v0.29.5 release-version check
+npx --yes -p github:3pino/works#v0.29.6 check-docs
+npx --yes -p github:3pino/works#v0.29.6 check-typos
+npx --yes -p github:3pino/works#v0.29.6 check-pins --strict
+npx --yes -p github:3pino/works#v0.29.6 check-app hastrok
+npx --yes -p github:3pino/works#v0.29.6 release-version check
 cd app && npm ci && npm run check && npm test
 cd app/src-tauri && cargo test --lib && cargo clippy --all-targets
 ```
@@ -31,7 +31,7 @@ cd app/src-tauri && cargo test --lib && cargo clippy --all-targets
 ## リリース
 
 ```sh
-npx --yes -p github:3pino/works#v0.29.5 release-version bump 0.0.1-beta.2
+npx --yes -p github:3pino/works#v0.29.6 release-version bump 0.0.1-beta.2
 git commit -am "v0.0.1-beta.2" && git push
 git tag -a v0.0.1-beta.2 -m "v0.0.1-beta.2" && git push origin v0.0.1-beta.2
 ```
