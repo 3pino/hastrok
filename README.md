@@ -1,8 +1,8 @@
 # Hastrok
 
-最終更新: v0.0.1-beta.1
+最終更新: v0.0.1
 
-起動してすぐ手書きできるメモアプリです（[3pino Works](https://github.com/3pino/works)）。今はベータ版です。対応は Android・Windows・Linux です。
+起動してすぐ手書きできるメモアプリです（[3pino Works](https://github.com/3pino/works)）。対応は Android・Windows・Linux です。
 
 メモは、Obsidian の Vault などのフォルダに [Markdown のファイル](docs/format.md)として保存します。Obsidian でメモを開いても、手書きは表示されません。編集ビューには線のデータが文字で表示され、閲覧ビューには表示されません。データの部分は書き換えないでください。
 
