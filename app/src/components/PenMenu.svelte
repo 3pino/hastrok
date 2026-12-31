@@ -1,6 +1,6 @@
 <script lang="ts">
-  import CirclePlus from '@lucide/svelte/icons/circle-plus';
   import Eraser from '@lucide/svelte/icons/eraser';
+  import PaletteIcon from '@lucide/svelte/icons/palette';
   import Pen from '@lucide/svelte/icons/pen';
   import { shown } from '../lib/color';
   import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, type Arm, type Choice } from '../lib/penMenu';
@@ -31,8 +31,8 @@
   } = $props();
 
   const nameOf = (value: string) => PALETTE.find((c) => c.value === value)?.name ?? value;
-  /** The "+" comes after the colours. */
-  const add = $derived(armPlace(arm.items - 1, arm));
+  /** The palette comes after the colours. */
+  const palette = $derived(armPlace(arm.items - 1, arm));
 </script>
 
 {#snippet item(choice: Choice, x: number, y: number, label: string, current: boolean)}
@@ -49,8 +49,8 @@
       <span class="dot" style:width="{SIZES[choice.index].dot * 2}px" style:background={shown(color, dark)}></span>
     {:else if choice.kind === 'color'}
       <span class="dot" style:width="24px" style:background={shown(colors[choice.index], dark)}></span>
-    {:else if choice.kind === 'add'}
-      <CirclePlus size={31} strokeWidth={1.55} />
+    {:else if choice.kind === 'palette'}
+      <PaletteIcon size={28} strokeWidth={1.6} />
     {:else if erasing}
       <Pen size={24} />
     {:else}
@@ -64,11 +64,11 @@
   {#each SIZES as size, index (size.value)}
     {@render item({ kind: 'size', index }, 0, -(index + 1) * STEP, size.name, !erasing && width === size.value)}
   {/each}
-  {#each colors as value, index (value)}
+  {#each colors as value, index (index)}
     {const place = $derived(armPlace(index, arm))}
     {@render item({ kind: 'color', index }, place.x, place.y, nameOf(value), !erasing && color === value)}
   {/each}
-  {@render item({ kind: 'add' }, add.x, add.y, '色を追加', false)}
+  {@render item({ kind: 'palette' }, palette.x, palette.y, '色を編集', false)}
   <!-- Where the pen touched: lifting it there switches between the pen and the eraser -->
   {@render item({ kind: 'tool' }, 0, 0, erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
 </div>

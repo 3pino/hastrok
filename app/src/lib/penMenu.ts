@@ -7,7 +7,7 @@ export const SIZES = [
   { name: '太', value: 6, dot: 13 },
 ] as const;
 
-/** The colours to choose from. The first three are the ones there at first. */
+/** The usual colours, with their names. The first three are the ones there at first. */
 export const PALETTE = [
   { name: '黒', value: '#202124' },
   { name: '赤', value: '#d93025' },
@@ -37,9 +37,9 @@ export type Choice =
   | { kind: 'size'; index: number }
   | { kind: 'color'; index: number }
   | { kind: 'tool' }
-  | { kind: 'add' };
+  | { kind: 'palette' };
 
-/** The right arm: the colours and then the "+", in more rows than one when the paper is too narrow. */
+/** The right arm: the colours and then the palette, in more rows than one when the paper is too narrow. */
 export type Arm = { items: number; columns: number; rows: number };
 
 type Point = { x: number; y: number };
@@ -83,7 +83,7 @@ export function pick(dx: number, dy: number, arm: Arm): Choice | null {
     const column = clamp(Math.round(dx / STEP) - 1, 0, arm.columns - 1);
     const row = clamp(Math.round(dy / STEP), 0, arm.rows - 1);
     const index = Math.min(arm.items - 1, row * arm.columns + column);
-    return index === arm.items - 1 ? { kind: 'add' } : { kind: 'color', index };
+    return index === arm.items - 1 ? { kind: 'palette' } : { kind: 'color', index };
   }
   if (dy > 0) return null;
   return { kind: 'size', index: clamp(Math.round(-dy / STEP) - 1, 0, SIZES.length - 1) };
