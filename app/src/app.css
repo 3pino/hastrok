@@ -4,7 +4,7 @@
 
 /* Same value as --hue of `npm run icons` (package.json) */
 :root {
-  --hue: 290;
+  --hue: 84;
   /* The paper and the ink are content, so they stay the same in the dark theme; so does what lies on the paper */
   --paper: #ffffff;
   --paper-text: #45484d;
