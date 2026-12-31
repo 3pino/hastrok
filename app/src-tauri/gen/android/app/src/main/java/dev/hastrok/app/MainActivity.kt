@@ -44,6 +44,12 @@ class MainActivity : TauriActivity() {
     return true
   }
 
+  // The notification shade and the like take the focus without hiding the app, and the page hears nothing of that by itself
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (!hasFocus) page?.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null)
+  }
+
   // The system keeps this key's DOWN, so only the UP comes, about 0.1 s after the touch. The page hears how long ago it was
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.keyCode != PEN_PRESS_CLICK) return super.dispatchKeyEvent(event)
