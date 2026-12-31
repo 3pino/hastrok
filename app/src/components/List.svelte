@@ -362,7 +362,8 @@
             aria-label={nameOf(folder.path)}
             onclick={() => renaming !== folder.path && onfolder(folder.path)}
           >
-            <span class="picture folder"><FolderIcon size={48} /></span>
+            <!-- The class is what the drag animation bounces -->
+            <span class="picture folder"><span class="file-explorer-icon"><FolderIcon size={48} /></span></span>
           </button>
           {@render caption(folderItem(folder))}
         </div>
@@ -370,7 +371,10 @@
       {#each shown as memo (memo.id)}
         <div class="card" data-path={memo.path}>
           <button class="open" aria-label={memo.name} onclick={() => renaming !== memo.path && onopen(memo.id)}>
-            <span class="picture">{#if memo.thumb}<img src={memo.thumb} alt="" draggable="false" />{/if}</span>
+            <!-- The class is where the drag animation brings a card back to -->
+            <span class="picture file-explorer-thumb">
+              {#if memo.thumb}<img src={memo.thumb} alt="" draggable="false" />{/if}
+            </span>
           </button>
           {@render caption(memoItem(memo))}
           {#if error?.memo === memo.id}<StatusLine kind="error">{error.text}</StatusLine>{/if}

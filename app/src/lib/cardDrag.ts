@@ -163,6 +163,8 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
   function move(e: PointerEvent) {
     if (drag?.pointer === e.pointerId) return follow(e.clientX, e.clientY);
     if (press?.pointer !== e.pointerId) return;
+    // The button came up outside the list
+    if (press.type === 'mouse' && !(e.buttons & 1)) return endPress();
     const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
     if (press.type === 'mouse') {
       if (moved > MOUSE_SLOP) begin(e.clientX, e.clientY);
