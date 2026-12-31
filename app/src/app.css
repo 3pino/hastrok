@@ -1,19 +1,15 @@
 @import '@3pino/design-system';
 @import '@3pino/design-system/no-select.css';
+@import './lib/drag/drag.css';
 
 /* Same value as --hue of `npm run icons` (package.json) */
 :root {
   --hue: 290;
   /* The paper and the ink are content, so they stay the same in the dark theme */
   --paper: #ffffff;
-}
-
-html,
-body,
-#app {
-  height: 100%;
-  margin: 0;
-  overflow: hidden;
+  /* The card under a finger, smaller and just above it: the folders it is dropped on are small */
+  --ghost-y: -44px;
+  --ghost-w-touch-max: 240px;
 }
 
 .screen {
@@ -42,11 +38,4 @@ body,
 .group {
   display: flex;
   gap: var(--space-1);
-}
-
-.message {
-  padding: var(--space-1) var(--space-4);
-  font-size: var(--fs-sm);
-  color: var(--danger);
-  border-top: 1px solid var(--border);
 }

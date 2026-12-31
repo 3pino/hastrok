@@ -11,13 +11,13 @@ export const depthOf = (path: string): number => (path === '' ? 0 : path.split('
 export const isWithin = (path: string, folder: string): boolean =>
   folder === '' || path === folder || path.startsWith(`${folder}/`);
 
-/**
- * The folders something at `path` can be moved into: all of them but where it is, itself and what is below it.
- */
-export function destinations(folders: string[], path: string): string[] {
-  const from = parentOf(path);
-  return ['', ...folders].filter((each) => each !== from && !(each !== '' && isWithin(each, path)));
-}
+/** The folders directly in `parent`, out of all of them. */
+export const childrenOf = (folders: string[], parent: string): string[] =>
+  folders.filter((each) => each !== '' && parentOf(each) === parent);
+
+/** Whether something at `path` can be moved into `folder`: not where it is already, nor into itself. */
+export const canMoveInto = (path: string, folder: string): boolean =>
+  folder !== parentOf(path) && !(folder !== '' && isWithin(folder, path));
 
 /** A date and a time, as a file name can hold them on every system. */
 export function memoName(d = new Date()): string {

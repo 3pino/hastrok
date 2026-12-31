@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
+  import { startViewportSync } from '@3pino/app-kit-web/core/viewport';
   import Editor from './components/Editor.svelte';
   import Folder from './components/Folder.svelte';
   import List from './components/List.svelte';
@@ -15,8 +16,8 @@
   let choosing = $state(false);
   /** The list cannot be shown until the access to the files is given. */
   let blocked = $state(false);
-  /** The folder for new memos is being picked. */
-  let picking = $state(false);
+  /** The folder shown while the one for new memos is picked. */
+  let picking = $state<string | null>(null);
   /** The folder the list shows, inside the saving folder. */
   let path = $state('');
   let opened = $state.raw<{ id: string; strokes: Stroke[] } | null>(null);
@@ -24,7 +25,9 @@
   let closing = $state(false);
   let editor = $state<ReturnType<typeof Editor>>();
   let list = $state<ReturnType<typeof List>>();
-  let error = $state('');
+  /** What went wrong while leaving or opening a memo, and which one. */
+  let error = $state.raw<{ memo: string | null; text: string } | null>(null);
+  const failed = (text: string, memo: string | null = null) => (error = { memo, text });
   /** What a shortcut asked for, until it can be done. */
   let pending: Shortcut | null = null;
 
@@ -34,13 +37,13 @@
   const depth = () =>
     depthOf(path) +
     (canLeaveChoosing() ? 1 : 0) +
-    (picking ? 1 : 0) +
+    (picking === null ? 0 : 1 + depthOf(picking)) +
     (opened && !closing ? 1 : 0) +
-    (!opened && list?.hasDialog() ? 1 : 0);
+    (!opened ? (list?.depth() ?? 0) : 0);
 
   function back(): boolean {
-    if (picking) picking = false;
-    else if (!opened && list?.hasDialog()) list.closeDialog();
+    if (picking !== null) picking = picking ? parentOf(picking) : null;
+    else if (!opened && list?.depth()) list.back();
     else if (opened) {
       if (closing) return false;
       closing = true;
@@ -53,7 +56,7 @@
   }
 
   function show(id: string, strokes: Stroke[]) {
-    error = '';
+    error = null;
     choosing = false;
     opened = { id, strokes };
   }
@@ -62,8 +65,8 @@
     try {
       show(id, fromObjects(await memos.open(id)));
     } catch (e) {
-      if (e === 'folder') error = '保存先を開けません';
-      else error = e === 'newer' ? '新しい版の Hastrok が必要です' : 'このメモは読めません';
+      if (e === 'folder') failed('保存先を開けません');
+      else failed(e === 'newer' ? '新しい版の Hastrok が必要です' : 'このメモは読めません', id);
     }
   }
 
@@ -71,7 +74,7 @@
     try {
       show(await memos.create(memoName(), into), []);
     } catch {
-      error = '保存先を開けません';
+      failed('保存先を開けません');
     }
   }
 
@@ -80,7 +83,7 @@
       const id = await memos.previous();
       if (id) await open(id);
     } catch {
-      error = '保存先を開けません';
+      failed('保存先を開けません');
     }
   }
 
@@ -93,8 +96,8 @@
     }
     const asked = pending;
     pending = null;
-    picking = false;
-    list?.closeDialog();
+    picking = null;
+    list?.close();
     if (asked === 'new') void create(null);
     else void previous();
   }
@@ -125,6 +128,8 @@
 
   onMount(() => {
     nav = startBackNav({ depth, back });
+    // The app is as tall as what the keyboard leaves in sight
+    const offViewport = startViewportSync();
     const off = onShortcut(() => void shortcut());
     void (async () => {
       saveFolder = await folder.get().catch(() => null);
@@ -137,6 +142,7 @@
     })();
     return () => {
       nav?.stop();
+      offViewport();
       off();
     };
   });
@@ -155,8 +161,9 @@
         closing = false;
         pending = null;
       }}
-      onclosed={(failed) => {
-        error = failed;
+      onclosed={(text) => {
+        // Saving failed: shown above the list, so that it is not missed
+        error = text ? { memo: null, text } : null;
         opened = null;
         closing = false;
         follow();
@@ -181,7 +188,7 @@
       {path}
       {error}
       onfolder={(next) => {
-        error = '';
+        error = null;
         path = next;
       }}
       onback={back}
@@ -189,7 +196,7 @@
       onnew={() => void create(path || null)}
       onprevious={() => void previous()}
       onsettings={() => (choosing = true)}
-      onreload={() => (error = '')}
+      onreload={() => (error = null)}
     />
   </div>
 {/if}
