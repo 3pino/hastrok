@@ -1,14 +1,29 @@
+<script module lang="ts">
+  /** A pen has been used since the app started. Without a touch screen, a button to move the page is needed then. */
+  let penUsed = false;
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import Eraser from '@lucide/svelte/icons/eraser';
+  import Move from '@lucide/svelte/icons/move';
+  import Redo2 from '@lucide/svelte/icons/redo-2';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-  import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
+  import Undo2 from '@lucide/svelte/icons/undo-2';
+  import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import Palette from './Palette.svelte';
+  import PenMenu from './PenMenu.svelte';
   import ReloadButton from './ReloadButton.svelte';
   import { applyChange, hits, invert, newId, pointCount, removal, type Change, type Placed, type Stroke } from '../lib/model';
   import { encodeChange, fromObjects, round } from '../lib/format';
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
   import { clear, contentOf, drawSegments, setView, thumbnail } from '../lib/render';
   import { LinePicture, type Camera } from '../lib/picture';
-  import { memos, onMemoEvents, watch } from '../lib/native';
+  import { middle, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
+  import { LATEST, signalled } from '../lib/penSignal';
+  import { loadPen, savePen } from '../lib/penState';
+  import { isAndroid, memos, onMemoEvents, onPenButton, watch } from '../lib/native';
 
   let {
     id,
@@ -27,22 +42,22 @@
     onstay: () => void;
   } = $props();
 
-  const COLORS = [
-    { name: '黒', value: '#202124' },
-    { name: '赤', value: '#d93025' },
-    { name: '青', value: '#1a73e8' },
-  ];
-  const WIDTHS = [
-    { name: '細', value: 1.5 },
-    { name: '中', value: 3 },
-    { name: '太', value: 6 },
-  ];
   const ERASER_RADIUS = 8;
   const SAVE_FAILED = '保存できませんでした';
 
   let tool = $state<'pen' | 'eraser' | 'move'>('pen');
-  let color = $state(COLORS[0].value);
-  let width = $state(WIDTHS[1].value);
+  const kept = loadPen();
+  let colors = $state.raw(kept.colors);
+  let color = $state(kept.color);
+  let width = $state(kept.width);
+  /** The popup that changes the pen: where it was asked for, and what the pen has moved to. */
+  let menu = $state.raw<{ from: Point; hovered: Choice | null } | null>(null);
+  /** The colours to choose from, where the popup was. */
+  let palette = $state.raw<Point | null>(null);
+  let paper = $state.raw({ width: 0, height: 0 });
+  const arm = $derived(rightArm(colors.length, paper.width));
+  let penSeen = $state(penUsed);
+  const needsMove = $derived(navigator.maxTouchPoints === 0 && penSeen);
   let canUndo = $state(false);
   let canRedo = $state(false);
   /** What went wrong, shown in the toolbar: most of it means lines may not be kept. */
@@ -68,8 +83,25 @@
   type Drag =
     | { kind: 'draw'; pointer: number; stroke: Stroke; start: number }
     | { kind: 'erase'; pointer: number; removed: Placed[] }
-    | { kind: 'pan'; pointer: number; last: Point };
+    | { kind: 'pan'; pointer: number; last: Point }
+    /** The popup is open and the pen, still down, picks in it. */
+    | { kind: 'menu'; pointer: number };
   let drag: Drag | null = null;
+
+  /** A touch of the pen, to take back what it did when its button turns out to have been held. */
+  type Touch = {
+    downAt: number;
+    /** Where it touched and where it is, on the paper. */
+    from: Point;
+    at: Point;
+    view: View;
+    /** What it did, once it is up, and what could be redone before that. */
+    change?: Change | null;
+    future?: Change[];
+  };
+  /** The touch on the paper now, and the one before it. */
+  let contact: Touch | null = null;
+  let ended: Touch | null = null;
   const touches = new Map<number, Point>();
   let beforeTouch: View | null = null;
   /** A pen is on the screen or hovering over it; touches are then the hand holding it. */
@@ -116,6 +148,7 @@
       view = fit(contentOf(strokes), rect.width, rect.height);
       placed = true;
     }
+    paper = { width: rect.width, height: rect.height };
     // Draw at once what fits in a frame, so that a small memo appears whole
     picture.work(camera(), base);
     compose();
@@ -145,15 +178,30 @@
     canRedo = future.length > 0;
   }
 
-  /** A change the user made, already applied: it is saved and can be undone. */
-  function remember(change: Change) {
-    past.push(change);
-    future = [];
-    history();
+  /** A change that may be taken back: it is sent once the signal of the pen's button can no longer come. */
+  let held: { change: Change; timer: number } | null = null;
+
+  function release() {
+    if (!held) return;
+    clearTimeout(held.timer);
+    const { change } = held;
+    held = null;
     send(change);
   }
 
+  /** A change the user made, already applied: it is saved, not before `until`, and can be undone. */
+  function remember(change: Change, until = 0) {
+    release();
+    past.push(change);
+    future = [];
+    history();
+    const wait = until - performance.now();
+    if (wait > 0) held = { change, timer: window.setTimeout(release, wait) };
+    else send(change);
+  }
+
   function undo() {
+    release();
     const change = past.pop();
     if (!change) return;
     const back = invert(change);
@@ -164,6 +212,7 @@
   }
 
   function redo() {
+    release();
     const change = future.pop();
     if (!change) return;
     apply(change);
@@ -213,6 +262,7 @@
 
   /** Wait until every change is in the file. Returns where the memo is saved, or `null` when that failed. */
   async function saved(wait: (id: string) => Promise<string>): Promise<string | null> {
+    release();
     await pump();
     if (unsent.length > 0) return null;
     try {
@@ -240,7 +290,7 @@
   /** The file was changed by something else: show its lines, with what is not saved yet. */
   function reloaded(objects: unknown[]): boolean {
     let next = fromObjects(objects);
-    for (const change of unsent) next = applyChange(next, change);
+    for (const change of held ? [...unsent, held.change] : unsent) next = applyChange(next, change);
     if (drag?.kind === 'erase') next = applyChange(next, { add: [], remove: drag.removed });
     const known = new Map(strokes.map((s) => [s.id, s]));
     const changed: Stroke[] = [];
@@ -275,6 +325,7 @@
 
   /** Read the file again, for what was written on another device. */
   async function reload() {
+    release();
     await pump();
     try {
       reloaded(await memos.reload(id));
@@ -335,18 +386,30 @@
     return removed;
   }
 
+  function seePen() {
+    penNear = true;
+    penUsed = penSeen = true;
+  }
+
   function down(e: PointerEvent) {
     if (closing) return;
     rect = area.getBoundingClientRect();
     const at = position(e);
-    if (e.pointerType === 'touch') {
-      if (penNear || drag) return;
+    const finger = e.pointerType === 'touch';
+    if (finger && (penNear || drag)) return;
+    if (e.pointerType === 'pen') seePen();
+    if (menu || palette) {
+      // A press outside the popup only closes it: it draws nothing
+      closeMenus();
+      ended = null;
+      return;
+    }
+    if (finger) {
       if (touches.size === 0) beforeTouch = view;
       touches.set(e.pointerId, at);
       area.setPointerCapture(e.pointerId);
       return;
     }
-    if (e.pointerType === 'pen') penNear = true;
     if (touches.size > 0) {
       // The hand landed before the pen: put the page back
       touches.clear();
@@ -356,8 +419,14 @@
     if (drag) return;
     e.preventDefault();
     area.setPointerCapture(e.pointerId);
-    const eraserEnd = e.pointerType === 'pen' && (e.buttons & (2 | 32)) !== 0;
-    if (e.button === 1 || tool === 'move') {
+    contact = e.pointerType === 'pen' ? { downAt: e.timeStamp, from: at, at, view } : null;
+    // The side button of a pen and the right button of a mouse ask for the popup; the other end of a pen erases
+    const button = e.button === 2 || (e.pointerType === 'pen' && (e.buttons & 2) !== 0);
+    const eraserEnd = e.pointerType === 'pen' && (e.buttons & 32) !== 0;
+    if (button) {
+      drag = { kind: 'menu', pointer: e.pointerId };
+      openMenu(at);
+    } else if (e.button === 1 || tool === 'move') {
       drag = { kind: 'pan', pointer: e.pointerId, last: at };
     } else if (tool === 'eraser' || eraserEnd) {
       drag = { kind: 'erase', pointer: e.pointerId, removed: erase([at]) };
@@ -372,7 +441,6 @@
   }
 
   function move(e: PointerEvent) {
-    if (e.pointerType === 'pen') penNear = true;
     const touch = touches.get(e.pointerId);
     if (touch) {
       const at = position(e);
@@ -385,6 +453,11 @@
       return;
     }
     if (!drag || drag.pointer !== e.pointerId) return;
+    if (contact) contact.at = position(e);
+    if (drag.kind === 'menu') {
+      hover(position(e));
+      return;
+    }
     const coalesced = e.getCoalescedEvents?.() ?? [];
     const events = coalesced.length > 0 ? coalesced : [e];
     if (drag.kind === 'draw') {
@@ -404,16 +477,18 @@
   }
 
   /** The pen or the mouse is done: keep what it did. */
-  function finish(done: Drag) {
+  function finish(done: Drag, until = 0): Change | null {
+    let change: Change | null = null;
     if (done.kind === 'draw') {
-      const change = { add: [{ stroke: done.stroke, before: null }], remove: [] };
+      change = { add: [{ stroke: done.stroke, before: null }], remove: [] };
       apply(change);
       clear(context(live));
-      remember(change);
     } else if (done.kind === 'erase' && done.removed.length > 0) {
-      remember({ add: [], remove: done.removed });
+      change = { add: [], remove: done.removed };
     }
+    if (change) remember(change, until);
     schedule();
+    return change;
   }
 
   function up(e: PointerEvent) {
@@ -421,7 +496,19 @@
     if (!drag || drag.pointer !== e.pointerId) return;
     const done = drag;
     drag = null;
-    finish(done);
+    const touched = contact;
+    contact = null;
+    if (done.kind === 'menu') {
+      // Nothing picked: the popup stays, to be pressed
+      hover(position(e));
+      if (menu?.hovered) choose(menu.hovered);
+      return;
+    }
+    // The signal of the pen's button may still come for this touch (Android)
+    ended = touched;
+    const redoable = future;
+    const change = finish(done, isAndroid && touched ? touched.downAt + LATEST : 0);
+    if (ended) Object.assign(ended, { change, future: redoable });
   }
 
   function cancel(e: PointerEvent) {
@@ -435,13 +522,155 @@
     if (drag?.pointer !== e.pointerId) return;
     const done = drag;
     drag = null;
+    contact = ended = null;
     if (done.kind === 'draw') clear(context(live));
+    else if (done.kind === 'menu') closeMenus();
     else finish(done);
+  }
+
+  function near(e: PointerEvent) {
+    if (e.pointerType === 'pen') seePen();
   }
 
   function leave(e: PointerEvent) {
     if (e.pointerType === 'pen' && !drag) penNear = false;
   }
+
+  // ---- the popup ----
+
+  function openMenu(from: Point) {
+    menu = { from, hovered: null };
+    palette = null;
+    ended = null;
+  }
+
+  /** Close the popup and the colours, changing nothing. */
+  function closeMenus() {
+    menu = palette = null;
+    if (drag?.kind === 'menu') drag = null;
+  }
+
+  function hover(at: Point) {
+    if (!menu) return;
+    const hovered = pick(at.x - menu.from.x, at.y - menu.from.y, arm);
+    if (!sameChoice(hovered, menu.hovered)) menu = { from: menu.from, hovered };
+  }
+
+  const keep = () => savePen({ colors, color, width });
+
+  function choose(choice: Choice) {
+    const at = menu && middle(menu.from, paper, arm);
+    closeMenus();
+    if (choice.kind === 'add') {
+      palette = at;
+      return;
+    }
+    if (choice.kind === 'tool') tool = tool === 'eraser' ? 'pen' : 'eraser';
+    else {
+      if (choice.kind === 'size') width = SIZES[choice.index].value;
+      else color = colors[choice.index];
+      tool = 'pen';
+    }
+    keep();
+  }
+
+  /** A colour of the list: taken into the colours, and written with, or taken out of them. */
+  function toggle(value: string) {
+    if (!colors.includes(value)) {
+      colors = [...colors, value];
+      color = value;
+      tool = 'pen';
+      palette = null;
+    } else if (colors.length > 1) {
+      colors = colors.filter((c) => c !== value);
+      if (color === value) color = colors[0];
+    }
+    keep();
+  }
+
+  /** The button that shows the pen opens the same popup, to be pressed. */
+  function toggleMenu(e: MouseEvent) {
+    if (menu || palette) {
+      closeMenus();
+      return;
+    }
+    rect = area.getBoundingClientRect();
+    const button = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openMenu({ x: button.x + button.width / 2 - rect.left, y: button.y + button.height / 2 - rect.top });
+  }
+
+  /** Take back what the touch on the paper has done so far, as if it had not touched. */
+  function abandon(done: Drag, touched: Touch) {
+    if (done.kind === 'draw') clear(context(live));
+    else if (done.kind === 'erase' && done.removed.length > 0) apply(invert({ add: [], remove: done.removed }));
+    else if (done.kind === 'pan') {
+      view = touched.view;
+      compose();
+      schedule();
+    }
+  }
+
+  /** The same for a touch that has ended: neither the file nor undo keeps any of it. */
+  function retract(done: Touch) {
+    if (!done.change) {
+      view = done.view;
+      compose();
+      schedule();
+      return;
+    }
+    const index = past.lastIndexOf(done.change);
+    if (index < 0) return;
+    past.splice(index, 1);
+    // With a later change there is nothing to redo, as that change dropped it
+    if (index === past.length) future = done.future ?? [];
+    history();
+    const back = invert(done.change);
+    apply(back);
+    if (held?.change === done.change) {
+      clearTimeout(held.timer);
+      held = null;
+    } else send(back);
+  }
+
+  /** The pen's button was held as it touched (Android): what that touch did is taken back, and the popup shown. */
+  function penButton(age: number) {
+    const touching = drag && drag.kind !== 'menu' ? contact : null;
+    const before = ended;
+    const which = signalled(performance.now() - age, touching, before);
+    if (which === 'now') {
+      const pointer = drag!.pointer;
+      abandon(drag!, touching!);
+      drag = { kind: 'menu', pointer };
+      openMenu(touching!.from);
+      // The pen may have moved on already: then that is picked
+      hover(touching!.at);
+    } else if (which === 'ended') {
+      retract(before!);
+      ended = null;
+      // The pen is up, so the popup waits to be pressed. Not over a line that is being written by now
+      if (!drag) openMenu(before!.from);
+    }
+  }
+
+  let beforeMove: 'pen' | 'eraser' = 'pen';
+
+  function toggleMove() {
+    closeMenus();
+    if (tool === 'move') tool = beforeMove;
+    else {
+      beforeMove = tool;
+      tool = 'move';
+    }
+  }
+
+  function leaveMemo() {
+    closeMenus();
+    onback();
+  }
+
+  /** How often back can be used here. */
+  export const depth = () => (menu || palette ? 1 : 0);
+  export const back = () => closeMenus();
 
   function wheel(e: WheelEvent) {
     e.preventDefault();
@@ -452,6 +681,7 @@
   }
 
   function keys(e: KeyboardEvent) {
+    if (e.key === 'Escape') closeMenus();
     if (!e.ctrlKey || drag) return;
     if (e.key === 'z' && !e.shiftKey) undo();
     else if (e.key === 'y' || (e.key === 'Z' && e.shiftKey)) redo();
@@ -467,13 +697,19 @@
     area.addEventListener('wheel', wheel, { passive: false });
     const visibility = () => {
       if (document.visibilityState === 'visible') void check();
-      // The app may be closed from here without coming back to the memo
-      else void saved(memos.flush).then((path) => (path ? savePicture(path) : undefined));
+      else {
+        closeMenus();
+        // The app may be closed from here without coming back to the memo
+        void saved(memos.flush).then((path) => (path ? savePicture(path) : undefined));
+      }
     };
     const focus = () => void check();
+    const offButton = onPenButton(penButton);
     void watchFile();
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', focus);
+    // Something else came in front: the popup closes, changing nothing
+    window.addEventListener('blur', closeMenus);
     const unlisten = onMemoEvents({
       reloaded: (memo, objects) => memo === id && reloaded(objects),
       moved: (memo) => {
@@ -485,11 +721,14 @@
       saved: (memo) => memo === id && message === SAVE_FAILED && (message = ''),
     });
     return () => {
+      release();
+      offButton();
       cancelAnimationFrame(frame);
       observer.disconnect();
       area.removeEventListener('wheel', wheel);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('focus', focus);
+      window.removeEventListener('blur', closeMenus);
       void unlisten.then((off) => off());
     };
   });
@@ -498,58 +737,96 @@
 <svelte:window onkeydown={keys} />
 
 <div class="screen">
-  <div class={['toolbar', { failed: message }]}>
-    <button class="btn" onclick={onback}>一覧</button>
-    <div class="group">
-      <button class={['btn', { primary: tool === 'pen' }]} onclick={() => (tool = 'pen')}>ペン</button>
-      <button class={['btn', { primary: tool === 'eraser' }]} onclick={() => (tool = 'eraser')}>消しゴム</button> <!-- check-typos:ignore (the eraser) -->
-      <button class={['btn', { primary: tool === 'move' }]} onclick={() => (tool = 'move')}>移動</button>
-    </div>
-    <div class="group">
-      {#each COLORS as c (c.value)}
-        <button class={['btn', 'swatch', { chosen: color === c.value }]} title={c.name} aria-label={c.name} onclick={() => (color = c.value)}>
-          <span style:background={c.value}></span>
-        </button>
-      {/each}
-    </div>
-    <div class="group">
-      {#each WIDTHS as w (w.value)}
-        <button class={['btn', { primary: width === w.value }]} onclick={() => (width = w.value)}>{w.name}</button>
-      {/each}
-    </div>
-    <div class="group">
-      <button class="btn" disabled={!canUndo} onclick={undo}>元に戻す</button>
-      <button class="btn" disabled={!canRedo} onclick={redo}>やり直し</button>
-    </div>
-    <ReloadButton onreload={reload} />
-    {#if message}
-      <div role="alert"><StatusLine kind="error" icon={TriangleAlert} class="failure">{message}</StatusLine></div>
-    {/if}
-  </div>
   <div
-    class="paper"
-    bind:this={area}
-    onpointerdown={down}
-    onpointermove={move}
-    onpointerup={up}
-    onpointercancel={cancel}
+    class="sheet"
+    onpointermove={near}
     onpointerleave={leave}
     oncontextmenu={(e) => e.preventDefault()}
-    role="application"
-    aria-label="手書き"
+    role="presentation"
   >
-    <canvas bind:this={base}></canvas>
-    <canvas bind:this={live}></canvas>
+    <div
+      class="paper"
+      bind:this={area}
+      onpointerdown={down}
+      onpointermove={move}
+      onpointerup={up}
+      onpointercancel={cancel}
+      role="application"
+      aria-label="手書き"
+    >
+      <canvas bind:this={base}></canvas>
+      <canvas bind:this={live}></canvas>
+    </div>
+    <div class="bar">
+      <IconButton label="一覧" icon={ChevronLeft} iconSize={20} onclick={leaveMemo} />
+      <ReloadButton
+        onreload={() => {
+          closeMenus();
+          return reload();
+        }}
+      />
+      <div class="fill">
+        {#if message}
+          <div class="failure" role="alert"><TriangleAlert size={14} />{message}</div>
+        {/if}
+      </div>
+      {#if needsMove || tool === 'move'}
+        <IconButton label="移動" icon={Move} iconSize={20} active={tool === 'move'} aria-pressed={tool === 'move'} onclick={toggleMove} />
+      {/if}
+      <IconButton label="元に戻す" icon={Undo2} iconSize={20}
+        disabled={!canUndo}
+        onclick={() => {
+          closeMenus();
+          undo();
+        }}
+      />
+      <IconButton label="やり直す" icon={Redo2} iconSize={20}
+        disabled={!canRedo}
+        onclick={() => {
+          closeMenus();
+          redo();
+        }}
+      />
+      <IconButton label={tool === 'eraser' ? '消しゴム' : 'ペン'} class="now" onclick={toggleMenu}> <!-- check-typos:ignore (the eraser) -->
+        {#if tool === 'eraser'}
+          <Eraser size={20} />
+        {:else}
+          <span class="ink" style:width="{(SIZES.find((s) => s.value === width)?.dot ?? SIZES[1].dot) * 2}px" style:background={color}></span>
+        {/if}
+      </IconButton>
+    </div>
+    {#if menu}
+      <PenMenu
+        at={middle(menu.from, paper, arm)}
+        {arm}
+        {colors}
+        {color}
+        {width}
+        erasing={tool === 'eraser'}
+        hovered={menu.hovered}
+        onpick={choose}
+      />
+    {/if}
+    {#if palette}
+      <Palette at={palette} {paper} {colors} ontoggle={toggle} />
+    {/if}
   </div>
 </div>
 
 <style>
-  .paper {
+  /* The paper with the buttons and the popup on it */
+  .sheet {
     position: relative;
     flex: 1;
     min-height: 0;
-    background: var(--paper);
+    overflow: hidden;
     touch-action: none;
+  }
+
+  .paper {
+    position: absolute;
+    inset: 0;
+    background: var(--paper);
     cursor: crosshair;
   }
 
@@ -561,23 +838,69 @@
     pointer-events: none;
   }
 
-  .swatch span {
+  /* On the paper, which stays white in the dark theme too: so do these */
+  .bar {
+    position: absolute;
+    top: var(--space-3);
+    left: var(--space-3);
+    right: var(--space-3);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    pointer-events: none;
+  }
+
+  .bar :global(.icon-btn) {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius);
+    color: var(--paper-text);
+    pointer-events: auto;
+  }
+
+  .bar :global(.icon-btn:disabled) {
+    opacity: 0.3;
+  }
+
+  @media (hover: hover) {
+    .bar :global(.icon-btn:hover:not(:disabled)) {
+      color: var(--paper-text);
+      background: var(--paper-hover);
+    }
+  }
+
+  .bar :global(.icon-btn.active) {
+    color: var(--paper-mark);
+    background: var(--paper-hover);
+  }
+
+  .bar :global(.icon-btn.now) {
+    border: 1px solid var(--paper-line);
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+  }
+
+  .ink {
     display: block;
-    width: 16px;
-    height: 16px;
+    aspect-ratio: 1;
     border-radius: var(--radius-pill);
   }
 
-  .toolbar.failed {
-    background: color-mix(in srgb, var(--danger) 14%, transparent);
+  .fill {
+    display: flex;
+    flex: 1;
+    justify-content: center;
+    min-width: 0;
   }
 
-  .toolbar :global(.failure) {
-    margin: 0;
+  .failure {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, #d93025 14%, var(--paper));
+    color: #a50e0e;
     font-weight: 600;
-  }
-
-  .swatch.chosen {
-    outline: 2px solid var(--accent);
   }
 </style>
