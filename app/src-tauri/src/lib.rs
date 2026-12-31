@@ -401,15 +401,25 @@ pub fn run() {
     #[cfg(windows)]
     jumplist::set_app_id(&context.config().identifier);
 
+    // What the app manages goes into `app/`, which is made before anything keeps a path inside the app's folder
+    // (on Android by `android::init`)
     #[cfg(desktop)]
     let paths = home().expect("failed to find the app's folder");
+    #[cfg(desktop)]
+    app_paths::fs::ensure_dir(&paths.app_dir()).expect("failed to make the app's folder");
 
     let builder = tauri::Builder::default()
         .with_single_instance_args(|_app, _args| {
             #[cfg(desktop)]
             second_launch(_app, _args);
         })
-        .with_platform(DEFAULT_GLOBAL_NAME, &PlatformInfo::detect())
+        .with_platform(DEFAULT_GLOBAL_NAME, &PlatformInfo::detect());
+
+    // Before the diagnostic log, which goes into `app/` when that is there
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_diag::init(diag_config()))
         .plugin(tauri_plugin_pinohub::init())
@@ -428,8 +438,6 @@ pub fn run() {
             let handle = app.handle().clone();
             #[cfg(target_os = "android")]
             let paths = home(&android::files_dir(&handle))?;
-            // What the app manages goes into `app/`, when that is there
-            app_paths::fs::ensure_dir(&paths.app_dir())?;
             let data = paths.local_dir();
             app.manage(Home(paths));
             app.manage(Store::new(
@@ -480,8 +488,7 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(tauri_plugin_apk_updater::init())
-        .plugin(tauri_plugin_shizuku::init())
-        .plugin(android::init());
+        .plugin(tauri_plugin_shizuku::init());
 
     builder.run(context).expect("failed to start Hastrok");
 }

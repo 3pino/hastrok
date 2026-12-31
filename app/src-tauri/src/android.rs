@@ -6,6 +6,7 @@ use tauri::{
     plugin::{Builder, PluginHandle, TauriPlugin},
     AppHandle, Manager, Runtime, Wry,
 };
+use tauri_kit::app_paths;
 
 struct Device<R: Runtime>(PluginHandle<R>);
 
@@ -32,6 +33,8 @@ pub fn init() -> TauriPlugin<Wry> {
         .setup(|app, api| {
             let handle = api.register_android_plugin("dev.hastrok.app", "DevicePlugin")?;
             let files: Files = handle.run_mobile_plugin("filesDir", ())?;
+            // Before the plugins after this one keep a path inside the app's folder
+            app_paths::fs::ensure_dir(&crate::home(&files.files_dir)?.app_dir())?;
             app.manage(FilesDir(files.files_dir));
             app.manage(Device(handle));
             Ok(())
