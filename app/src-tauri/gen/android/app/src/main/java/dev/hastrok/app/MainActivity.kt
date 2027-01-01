@@ -18,6 +18,9 @@ class MainActivity : TauriActivity() {
     /** The Lenovo pen's button held as the pen touches the screen (PEN_PRESS_CLICK of its key layout). */
     private const val PEN_PRESS_CLICK = 604
 
+    /** The same button pressed without a touch: this is once, and the two keys after it are twice and three times. */
+    private const val PEN_CLICK = 600
+
     /** What a shortcut asked for, until the page takes it. */
     var launch: String? = null
   }
@@ -50,16 +53,15 @@ class MainActivity : TauriActivity() {
     if (!hasFocus) page?.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null)
   }
 
-  // The system keeps this key's DOWN, so only the UP comes, about 0.1 s after the touch. The page hears how long ago it was
+  // Only the UP counts: the system keeps the DOWN of some of these keys. The touching one comes about 0.1 s after
+  // the touch, and the page hears how long ago it was. Of the others it hears how many presses they are
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    // For the diagnostic log: which keys of the pen's button (600 to 605) the system sends, and when
-    if (event.keyCode in 600..605) {
-      page?.evaluateJavascript("console.info('[pen] key ${event.keyCode}, action ${event.action} at ${event.eventTime}')", null)
-    }
-    if (event.keyCode != PEN_PRESS_CLICK) return super.dispatchKeyEvent(event)
+    val touching = event.keyCode == PEN_PRESS_CLICK
+    if (!touching && event.keyCode !in PEN_CLICK..PEN_CLICK + 2) return super.dispatchKeyEvent(event)
     if (event.action == KeyEvent.ACTION_UP) {
-      val age = SystemClock.uptimeMillis() - event.eventTime
-      page?.evaluateJavascript("window.dispatchEvent(new CustomEvent('hastrok-pen-button', { detail: $age }))", null)
+      val name = if (touching) "hastrok-pen-button" else "hastrok-pen-press"
+      val detail = if (touching) SystemClock.uptimeMillis() - event.eventTime else event.keyCode - PEN_CLICK + 1L
+      page?.evaluateJavascript("window.dispatchEvent(new CustomEvent('$name', { detail: $detail }))", null)
     }
     return true
   }
