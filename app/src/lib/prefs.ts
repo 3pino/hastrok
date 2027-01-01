@@ -1,5 +1,4 @@
-// What is kept of the pen and the paper. The app keeps it in its files (`prefs.rs`); the screen holds what it last
-// read.
+// Kept in the app's files (`prefs.rs`); this holds what was last read.
 
 import { prefs } from './native';
 
@@ -7,7 +6,6 @@ export type Kept = Record<string, unknown>;
 
 export type Store = { read(): Kept; write(part: Kept): void };
 
-/** What of `part` is not in `kept` as it is. */
 export const unkept = (kept: Kept, part: Kept): Kept =>
   Object.fromEntries(Object.entries(part).filter(([key, value]) => JSON.stringify(kept[key]) !== JSON.stringify(value)));
 
@@ -15,7 +13,6 @@ export const unkept = (kept: Kept, part: Kept): Kept =>
 const PEN = 'hastrok.pen';
 const PAPER = 'hastrok.paper';
 
-/** What an earlier version kept there, under the names it has in the files. */
 export function earlier(storage: Pick<Storage, 'getItem'>): Kept {
   const read = (key: string): Kept => {
     try {
@@ -51,7 +48,7 @@ export const keptPrefs: Store = {
   },
 };
 
-/** Read what is kept. What an earlier version kept in the WebView moves to the files. */
+/** Also moves what an earlier version kept in the WebView to the files. */
 export async function loadPrefs(): Promise<void> {
   await writing;
   try {

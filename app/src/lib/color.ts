@@ -56,10 +56,7 @@ export function hexToLch(hex: string): Lch {
   return { l, c: Math.hypot(a, bb), h: (Math.atan2(bb, a) * 180) / Math.PI + (bb < 0 ? 360 : 0) };
 }
 
-/**
- * The numbers to show for a colour: the ones it was made with, when they are kept. `#rrggbb` cannot hold all of them,
- * and read back they come out a little off.
- */
+/** `#rrggbb` cannot hold all three numbers, and read back they are a little off: the ones it was made with win. */
 export function lchOf(hex: string, made?: Lch): Lch {
   const gives = (color: Lch) => lchToHex(color) === hex.toLowerCase();
   if (made && gives(made)) return made;
@@ -75,7 +72,6 @@ export function lchOf(hex: string, made?: Lch): Lch {
   return exact;
 }
 
-/** Black or white, whichever shows on this colour. */
 export const onColor = (hex: string) => (hexToLch(hex).l > 0.65 ? '#000000' : '#ffffff');
 
 /** The yellow and the orange of before v0.0.2, too light to tell apart once turned over: shown as the new ones. */
@@ -88,7 +84,6 @@ const turned = (l: number) => 0.25 + (1 - l) * 0.75;
 
 const darkened = new Map<string, string>();
 
-/** The colour a line of `color` is shown in. */
 export function shown(color: string, dark: boolean): string {
   const own = renewed(color);
   if (!dark || !isHex(own)) return own;

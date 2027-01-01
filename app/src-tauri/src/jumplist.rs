@@ -25,7 +25,6 @@ pub fn set_app_id(id: &str) {
     }
 }
 
-/// Each task starts this program with its argument.
 unsafe fn build(id: &str, tasks: &[(&str, &str)]) -> windows::core::Result<()> {
     let exe = HSTRING::from(std::env::current_exe()?.as_os_str());
     let list: ICustomDestinationList =
@@ -49,7 +48,7 @@ unsafe fn build(id: &str, tasks: &[(&str, &str)]) -> windows::core::Result<()> {
     list.CommitList()
 }
 
-/// Set the tasks, on a thread of its own so that the start does not wait for the shell.
+/// On a thread of its own, so that the start does not wait for the shell.
 pub fn set(id: String, tasks: &'static [(&str, &str)]) {
     std::thread::spawn(move || unsafe {
         let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();

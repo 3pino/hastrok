@@ -12,10 +12,9 @@
     ongrid,
     onground,
   }: {
-    /** Under the zoom in the toolbar: the middle of its top. */
+    /** The middle of the menu's top. */
     at: { x: number; y: number };
     paper: { width: number; height: number };
-    /** The paper in use. */
     ground: PaperId;
     grid: boolean;
     onreset: () => void;

@@ -42,8 +42,8 @@ fn about(path: &Path, dir: &Path) -> bool {
 }
 
 impl Watch {
-    /// Instead of what was watched, tell of the changes in a folder itself, not in folders below it; `None` for
-    /// nothing. The first path is the saving folder, the second the folder in it.
+    /// Replaces what was watched. `folder` is the saving folder and a folder in it; only changes in that folder
+    /// itself are told, not ones further down.
     pub fn set(
         &self,
         folder: Option<(&Path, &Path)>,
@@ -107,7 +107,6 @@ mod tests {
             .unwrap();
         fs::read(&file).unwrap();
         assert!(events.recv_timeout(Duration::from_millis(500)).is_err());
-        // Not told of what happens further down
         fs::write(dir.join("below").join("b.hastrok.md"), "x").unwrap();
         fs::write(&file, "y").unwrap();
         let end = Instant::now() + Duration::from_secs(10);

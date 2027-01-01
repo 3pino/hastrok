@@ -1,5 +1,4 @@
-//! What needs Android's own code (`DevicePlugin.kt`): where the app's files are, the folder picker of the
-//! system, what one of the app's shortcuts asked for, and the icons of the system's bars.
+//! The other side is `DevicePlugin.kt`.
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -62,7 +61,6 @@ pub fn pick_folder(app: &AppHandle) -> Result<Option<String>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Light icons on the system's bars over a dark screen; without `dark`, what goes with the system's theme.
 pub fn set_bars(app: &AppHandle, dark: Option<bool>) -> Result<(), String> {
     app.state::<Device<Wry>>()
         .0
@@ -70,7 +68,6 @@ pub fn set_bars(app: &AppHandle, dark: Option<bool>) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// What a shortcut asked for since the last call.
 pub fn take_launch(app: &AppHandle) -> Option<String> {
     app.state::<Device<Wry>>()
         .0

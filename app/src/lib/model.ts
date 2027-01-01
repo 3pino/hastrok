@@ -15,10 +15,9 @@ export const STRIDE = 4;
 
 export type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
-/** A line and the one that was right above it, where it goes back to. */
+/** `before` is the id of the line right above; `null` for the top one. */
 export type Placed = { stroke: Stroke; before: string | null };
 
-/** Lines added and removed at one time. */
 export type Change = { add: Placed[]; remove: Placed[] };
 
 export function newId(): string {
@@ -85,7 +84,6 @@ function segmentDistance(px: number, py: number, ax: number, ay: number, bx: num
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
-/** Whether a circle at (x, y) touches the line (the eraser). */
 export function hits(s: Stroke, x: number, y: number, radius: number): boolean {
   const reach = radius + s.width / 2;
   if (!overlaps(bounds(s), { minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius })) {
@@ -99,7 +97,6 @@ export function hits(s: Stroke, x: number, y: number, radius: number): boolean {
   return false;
 }
 
-/** The removal of `removed` from `strokes`, each with the line right above it. */
 export function removal(strokes: Stroke[], removed: Set<Stroke>): Placed[] {
   const placed: Placed[] = [];
   for (let i = 0; i < strokes.length; i++) {
@@ -108,14 +105,14 @@ export function removal(strokes: Stroke[], removed: Set<Stroke>): Placed[] {
   return placed;
 }
 
-/** The change that takes `change` back. Removed lines go back from the last one, so that each finds its place. */
+/** Removed lines go back from the last one, so that each finds its place. */
 export function invert(change: Change): Change {
   return { add: [...change.remove].reverse(), remove: change.add };
 }
 
 /**
- * The lines with a change: the removed ones taken out, then each added one put right below its `before`, or on
- * top. A line that is there already is replaced. The file is changed in the same way (src-tauri/src/document.rs).
+ * Removals first; then each added line goes right below its `before`, or on top, and one that is there already
+ * is replaced. The file is changed in the same way (src-tauri/src/document.rs).
  */
 export function applyChange(strokes: Stroke[], change: Change): Stroke[] {
   const gone = new Set(change.remove.map((p) => p.stroke.id));

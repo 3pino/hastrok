@@ -1,6 +1,5 @@
-//! The settings, and what is kept of the pen. The settings are in `~/.3pino-works/hastrok/settings.jsonc`, as with
-//! the other 3pino Works apps: the user may edit it, and a sync may carry it to other devices. The pen in use is
-//! kept with this device's records.
+//! The settings, and what is kept of the pen. The settings are in `~/.3pino-works/hastrok/settings.jsonc`: the user
+//! may edit it, and a sync may carry it to other devices. The pen in use is kept with this device's records.
 
 use std::{
     fs,
@@ -12,16 +11,14 @@ use tauri_kit::app_paths::jsonc;
 
 use crate::memos::write_file;
 
-/// What the screen keeps that is a setting.
 const SETTINGS: [&str; 5] = ["background", "grid", "colors", "oklch", "customColors"];
-/// What it keeps that is only what this device last used.
 const IN_USE: [&str; 2] = ["color", "width"];
 
 fn in_use(local: &Path) -> PathBuf {
     local.join("pen.json")
 }
 
-/// The entries of a file of settings; none when it is missing or cannot be read.
+/// Empty when the file is missing or cannot be read.
 pub fn entries(file: &Path) -> Map<String, Value> {
     match fs::read(file)
         .ok()
@@ -39,7 +36,6 @@ pub fn set_setting(file: &Path, key: &str, value: &Value) -> Result<(), String> 
         .map_err(|e| e.to_string())
 }
 
-/// What the screen keeps: of the settings in `file`, and of the pen in use in `local`.
 pub fn get(file: &Path, local: &Path) -> Map<String, Value> {
     let mut kept = entries(file);
     kept.retain(|key, _| SETTINGS.contains(&key.as_str()));
@@ -49,7 +45,7 @@ pub fn get(file: &Path, local: &Path) -> Map<String, Value> {
     kept
 }
 
-/// Keep what `changed` names, each in its place. One that cannot be written does not stop the others.
+/// One that cannot be written does not stop the others.
 pub fn set(file: &Path, local: &Path, changed: Map<String, Value>) -> Result<(), String> {
     let mut used = entries(&in_use(local));
     let mut of_use = false;
@@ -109,7 +105,6 @@ mod tests {
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("// mine\n") && text.contains("\"later\": 1"));
         assert_eq!(entries(&file)["grid"], json!(true));
-        // One that cannot be read is left as it is, and the pen in use is kept all the same
         fs::write(&file, "{").unwrap();
         assert!(set(&file, &local, object(json!({ "grid": false, "width": 2 }))).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "{");

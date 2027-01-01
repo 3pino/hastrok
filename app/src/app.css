@@ -5,8 +5,7 @@
 /* Same value as --hue of `npm run icons` (package.json) */
 :root {
   --hue: 84;
-  /* The paper is chosen on the writing screen (`lib/paper.ts`), not by the theme. These go with a white one, and
-     with what lies on it */
+  /* The paper is not the theme's (`lib/paper.ts`). These go with a white one and what lies on it */
   --paper: #ffffff;
   --paper-panel: #ffffff;
   --paper-text: #45484d;
@@ -20,7 +19,7 @@
   --ghost-w-touch-max: 240px;
 }
 
-/* The other papers; `--paper` itself is set by the writing screen */
+/* `--paper` is not here: the writing screen sets it */
 [data-paper] {
   color-scheme: light;
 }

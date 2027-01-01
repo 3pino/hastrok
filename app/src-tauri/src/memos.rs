@@ -23,12 +23,10 @@ use serde_json::value::RawValue;
 
 use crate::document::{Change, Memo, Unreadable};
 
-/// The end of a memo's file name.
 pub const SUFFIX: &str = ".hastrok.md";
 
-/// What the screen is told about a memo it may have open.
 pub enum Event {
-    /// The file was changed by something else; these are its objects with this app's changes.
+    /// The file was changed by something else; `objects` include this app's changes.
     Reloaded {
         id: String,
         objects: Vec<Box<RawValue>>,
@@ -50,12 +48,12 @@ pub enum Event {
 struct Session {
     /// Where the memo is saved; the id is where it was opened from.
     path: PathBuf,
-    /// The saving folder the memo is in. Writing never makes it anew: see `write_once`.
+    /// Writing never makes it anew: see `write_once`.
     root: Option<PathBuf>,
     memo: Memo,
     /// The hash of the file as this app last read or wrote it; `None` while there is no file.
     seen: Option<u64>,
-    /// Changes in the journal that are not in the file yet, oldest first.
+    /// In the journal but not in the file yet, oldest first.
     pending: Vec<Change>,
     writing: bool,
     failed: bool,
@@ -89,7 +87,7 @@ fn hash(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// A name for a file that stands for `text` (FNV-1a, the same in every version of the app).
+/// FNV-1a: it must be the same in every version of the app.
 pub fn file_key(text: &str) -> String {
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -125,7 +123,7 @@ fn followed(path: &Path) -> PathBuf {
     }
 }
 
-/// Write `data` to a new file beside `path`, on the disk before it takes that file's place.
+/// Synced to the disk before it can take the place of `path`.
 fn prepare(path: &Path, data: &[u8]) -> io::Result<PathBuf> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -180,13 +178,12 @@ fn replace(
     result
 }
 
-/// Write a small file as a whole: what is there stays until the new one is complete.
+/// What is there stays until the new file is complete.
 pub fn write_file(path: &Path, data: &[u8]) -> io::Result<()> {
     let temporary = prepare(path, data)?;
     replace(&temporary, path, || Ok(true)).map(|_| ())
 }
 
-/// The name of a memo file without its ending.
 fn base_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     name.strip_suffix(".md")
@@ -228,7 +225,7 @@ impl Store {
         Some((header, changes))
     }
 
-    /// Write a memo's journal as a whole, so that its first line is never cut off.
+    /// Written as a whole, so that its first line is never cut off.
     fn write_journal(
         &self,
         id: &str,
@@ -250,7 +247,7 @@ impl Store {
         replace(&temporary, &journal, || Ok(true)).map(|_| ())
     }
 
-    /// Put a change at the end of a memo's journal, on the disk before this returns.
+    /// On the disk when this returns.
     fn log(&self, id: &str, path: &Path, root: Option<&Path>, change: &Change) -> io::Result<()> {
         let journal = self.journal_path(id);
         if !journal.exists() {
@@ -264,7 +261,6 @@ impl Store {
         file.sync_data()
     }
 
-    /// Make the journal hold exactly `pending`.
     fn rewrite_journal(
         &self,
         id: &str,
@@ -281,7 +277,6 @@ impl Store {
         }
     }
 
-    /// A path for a new memo called `name` in `dir` that nothing else has or is about to have.
     fn free_path(&self, sessions: &HashMap<String, Session>, dir: &Path, name: &str) -> PathBuf {
         let mut path = dir.join(format!("{name}{SUFFIX}"));
         let mut n = 1;
@@ -295,7 +290,7 @@ impl Store {
         path
     }
 
-    /// The path for a new memo. The file is made when the first change is written.
+    /// The file is made only when the first change is written.
     pub fn new_path(&self, dir: &Path, name: &str) -> Result<PathBuf, String> {
         if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
             return Err(format!("invalid memo name: {name:?}"));
@@ -356,7 +351,6 @@ impl Store {
         sessions.get_mut(id).ok_or_else(|| "unreadable".into())
     }
 
-    /// The objects of a memo, which stays open until `close`.
     pub fn open(self: &Arc<Self>, id: &str) -> Result<Vec<Box<RawValue>>, String> {
         let mut sessions = self.lock();
         let session = self.session(&mut sessions, id)?;
@@ -410,7 +404,7 @@ impl Store {
         self.written.notify_all();
     }
 
-    /// Write a memo's file once. True when there is more to write.
+    /// True when there is more to write.
     fn write_once(&self, id: &str) -> io::Result<bool> {
         let at = |s: &Session| (s.path.clone(), s.root.clone());
         let Some((path, root)) = self.lock().get(id).map(at) else {
@@ -508,7 +502,7 @@ impl Store {
         Ok(more)
     }
 
-    /// Wait until every change is in the file. Returns where the memo is saved.
+    /// Returns where the memo is saved, which may not be `id`.
     pub fn flush(self: &Arc<Self>, id: &str) -> Result<PathBuf, String> {
         let mut sessions = self.lock();
         if let Some(session) = sessions.get_mut(id) {
@@ -525,7 +519,6 @@ impl Store {
         }
     }
 
-    /// Forget a memo the screen does not have open, when all of it is in the file.
     fn forget(&self, id: &str) {
         let mut sessions = self.lock();
         if sessions
@@ -536,7 +529,7 @@ impl Store {
         }
     }
 
-    /// Save and leave a memo. One that could not be saved is kept, and tried again by `recover`.
+    /// One that cannot be saved is kept, and tried again by `recover`.
     pub fn close(self: &Arc<Self>, id: &str) -> Result<PathBuf, String> {
         if let Some(session) = self.lock().get_mut(id) {
             session.held = false;
@@ -546,7 +539,7 @@ impl Store {
         Ok(path)
     }
 
-    /// The objects of an open memo when its file was changed by something else.
+    /// `None` unless something else changed the file.
     pub fn check(&self, id: &str) -> Option<Vec<Box<RawValue>>> {
         let path = self.lock().get(id)?.path.clone();
         let bytes = read(&path).ok()??;
@@ -566,14 +559,12 @@ impl Store {
         Some(session.memo.objects())
     }
 
-    /// Where an open memo is saved.
     pub fn path(&self, id: &str) -> PathBuf {
         self.lock()
             .get(id)
             .map_or_else(|| PathBuf::from(id), |s| s.path.clone())
     }
 
-    /// The objects of an open memo with what its file holds now, for the reload button.
     pub fn reload(self: &Arc<Self>, id: &str) -> Result<Vec<Box<RawValue>>, String> {
         // What is not written yet goes in first; on failure it stays on top of what is read below
         let _ = self.flush(id);
@@ -628,8 +619,7 @@ impl Store {
         !left
     }
 
-    /// Write what is in no file yet: what journals hold from before the app ended, and what could not be
-    /// written when its memo was left.
+    /// Both what an ended app left in journals and what could not be written when its memo was left.
     pub fn recover(self: &Arc<Self>) {
         let Ok(entries) = fs::read_dir(&self.journals) else {
             return;
@@ -664,7 +654,6 @@ impl Store {
     }
 }
 
-/// The objects of a memo, without opening it.
 pub fn read_objects(path: &Path) -> Result<Vec<Box<RawValue>>, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let memo = parse(&bytes).map_err(|_| "unreadable")?;
@@ -745,7 +734,6 @@ mod tests {
         let f = fixture("write");
         let id = f.id();
         assert!(f.store.open(&id).unwrap().is_empty());
-        // A memo that was never written on leaves no file
         f.store.close(&id).unwrap();
         assert!(!Path::new(&id).exists());
         f.store.open(&id).unwrap();
@@ -755,7 +743,6 @@ mod tests {
         assert_eq!(Fixture::ids(Path::new(&id)), ["1", "2"]);
         assert_eq!(f.journals(), 0);
         assert_eq!(f.store.open(&id).unwrap().len(), 2);
-        // Only the files of the memo remain
         assert_eq!(
             fs::read_dir(Path::new(&id).parent().unwrap())
                 .unwrap()
@@ -767,7 +754,6 @@ mod tests {
     #[test]
     fn saves_a_new_memo_as_the_screen_makes_it() {
         let f = fixture("new");
-        // The screen asks for a path and sends the lines, without opening it
         let path = f
             .store
             .new_path(&f.root.join("vault/hastrok"), "n")
@@ -890,7 +876,6 @@ mod tests {
         f.add("1");
         assert!(f.store.close(&id).is_err());
         fs::remove_dir(&temporary).unwrap();
-        // As when the list is shown again
         f.store.recover();
         assert_eq!(Fixture::ids(Path::new(&id)), ["1"]);
         assert_eq!(f.journals(), 0);
@@ -915,7 +900,6 @@ mod tests {
     fn reloads_what_the_file_holds_now() {
         let f = fixture("reload");
         let id = f.id();
-        // Not written yet: there is nothing to miss
         assert!(f.store.reload(&id).unwrap().is_empty());
         f.add("1");
         f.store.flush(&id).unwrap();
@@ -938,7 +922,6 @@ mod tests {
         fs::create_dir_all(&temporary).unwrap();
         f.add("1");
         assert!(!f.store.release(&dir));
-        // Elsewhere is not held back
         assert!(f.store.release(&dir.join("other")));
         // Until the write has failed, or it may succeed once the way is clear
         assert!(f.store.flush(&id).is_err());

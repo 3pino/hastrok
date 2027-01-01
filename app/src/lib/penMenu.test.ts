@@ -30,7 +30,7 @@ describe('the thing at a point', () => {
 });
 
 describe('what a movement picks', () => {
-  test('the eraser without moving', () => {
+  test('the switch between the pen and the eraser without moving', () => {
     expect(pick(0, 0, wide)).toEqual({ kind: 'tool' });
     expect(pick(17, 17, wide)).toEqual({ kind: 'tool' });
     expect(pick(-20, -10, narrow)).toEqual({ kind: 'tool' });

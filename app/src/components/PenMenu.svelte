@@ -24,17 +24,13 @@
     color: string;
     width: number;
     erasing: boolean;
-    /** The paper is a dark one: the colours are shown as lines would be on it. */
     dark: boolean;
-    /** What the pen has moved to. */
     hovered: Choice | null;
-    /** A thing is chosen with the keyboard. */
+    /** Only for the keyboard: a pointer goes through `onpress`. */
     onpick: (choice: Choice) => void;
-    /** The popup is pressed: what it is let go on is chosen. */
     onpress: (e: PointerEvent) => void;
   } = $props();
 
-  /** The colour in use, as lines come out. */
   const ink = $derived(shown(color, dark));
 
   const nameOf = (value: string) => PALETTE.find((c) => c.value === value)?.name ?? value;
@@ -87,7 +83,6 @@
     {@render item({ kind: 'color', index }, place.x, place.y, nameOf(value), !erasing && color === value)}
   {/each}
   {@render item({ kind: 'palette' }, palette.x, palette.y, '色を編集', false)}
-  <!-- Where the pen touched: lifting it there switches between the pen and the eraser -->
   {@render item({ kind: 'tool' }, 0, 0, erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
 </div>
 
@@ -127,7 +122,6 @@
     isolation: isolate;
   }
 
-  /* Behind what the pen has moved to */
   .item.hovered::before {
     content: '';
     position: absolute;

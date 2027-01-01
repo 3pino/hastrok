@@ -12,7 +12,6 @@ describe('colours', () => {
   test('show the numbers they were made with', () => {
     const made = { l: 0.55, c: 0.3, h: 250 };
     expect(lchOf(lchToHex(made), made)).toEqual(made);
-    // Kept numbers of another colour are not believed
     expect(lchToHex(lchOf('#d93025', made))).toBe('#d93025');
   });
 

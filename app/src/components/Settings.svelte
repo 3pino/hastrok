@@ -1,6 +1,5 @@
 <script lang="ts">
-  // The settings: where the memos are saved, the theme, and about the app. Before a folder is chosen (or while the
-  // files cannot be accessed) only the folder is asked for.
+  // Before a folder is chosen (or while the files cannot be accessed) only the folder is asked for.
   import { onMount } from 'svelte';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import FolderIcon from '@lucide/svelte/icons/folder';
@@ -33,25 +32,21 @@
   }: {
     /** The saving folder. */
     current: string | null;
-    /** The folder shown while the one for new memos is picked; `null` when it is not. */
+    /** The folder shown while picking the one for new memos, not yet chosen; `null` when not picking. */
     picking: string | null;
     onpicking: (picking: string | null) => void;
-    /** The page opened from the settings. */
     sub: 'theme' | 'diag' | null;
     onsub: (sub: 'theme' | 'diag' | null) => void;
     onchosen: (path: string) => void;
-    /** The app may read and write files. */
+    /** Called when the app may access the files. */
     onaccess: () => void;
-    /** Left out while the folder has to be chosen first. */
     onback?: () => void;
   } = $props();
 
   let granted = $state(!isAndroid);
   let message = $state('');
-  /** The folder for new memos, inside the saving folder. */
   let newMemos = $state<string | null>(null);
   let folders = $state<string[]>([]);
-  /** What the update and the diagnostic log have to say, shown in place. */
   let updateNotice = $state('');
   let diagNotice = $state.raw<{ text: string; error: boolean; action?: { label: string; run: () => void } } | null>(null);
 
@@ -180,7 +175,6 @@
     <Section title="保存先">
       {@render saving()}
     </Section>
-    <!-- On a phone only with a Pinohub which has the themes -->
     {#if theme.state?.available}
       <Section title="外観">
         <ThemeRow {theme} onclick={() => onsub('theme')} />

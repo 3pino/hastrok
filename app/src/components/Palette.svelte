@@ -19,31 +19,23 @@
     onadd,
     onremove,
   }: {
-    /** The middle of the popup the palette was asked for in. */
     at: { x: number; y: number };
     paper: { width: number; height: number };
-    /** The colours there are, all of them in the popup. */
     colors: string[];
-    /** The colour in use: the one to edit at first. */
     color: string;
-    /** The numbers the colours were made with. */
     kept: Made;
-    /** The paper is a dark one. */
     dark: boolean;
-    /** A colour is to be written with, and is the one being edited. */
     onselect: (index: number) => void;
-    /** The colour being edited has changed, and may change again. */
     onedit: (index: number, value: string, made: Lch) => void;
-    /** It stays as it is now. */
     onedited: () => void;
-    /** One more colour, at the end. */
+    /** The new colour goes at the end: it is selected there. */
     onadd: () => void;
     onremove: (index: number) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   let selected = $state(Math.max(0, colors.indexOf(color)));
-  /** The one being edited, as the three numbers: kept while it is edited, as `#rrggbb` cannot hold all of them. */
+  /** Kept as LCH while edited: `#rrggbb` cannot hold all of it. */
   // svelte-ignore state_referenced_locally
   let made = $state<Lch>(lchOf(colors[selected], kept[colors[selected]]));
 
@@ -53,7 +45,6 @@
     { key: 'h', label: 'H', max: 360, step: 1, typed: 1, digits: 0 },
   ] as const;
 
-  /** What is typed is taken when it is a number, kept inside its range. */
   function take(key: keyof Lch, max: number, input: HTMLInputElement) {
     const value = parseFloat(input.value);
     if (!Number.isFinite(value)) return;
@@ -122,7 +113,6 @@
     {/each}
   </div>
   <div class="preview">
-    <!-- How the colour comes out on a light and on a dark paper -->
     {#each [paperOf('white'), paperOf('gray')] as ground (ground.id)}
       <span class="sample" style:background={ground.color}><span style:background={shown(colors[selected] ?? color, ground.dark)}></span></span>
     {/each}

@@ -1,14 +1,14 @@
-// The squares under the lines. They are drawn on their own canvas: the lines' canvases are clear between the lines.
+// The squares have their own canvas: the lines' canvases are clear between the lines.
 
 import type { View } from './view';
 
 /** The side of a square, world units. */
 export const GRID = 24;
 
-/** How strong the squares are shown: they fade away as they get too small to tell apart. */
+/** They fade away as they get too small to tell apart. */
 export const gridStrength = (scale: number) => Math.min(1, Math.max(0, (GRID * scale - 3) / 12));
 
-/** Where the lines of the squares are along one side, device px: from `offset` on, every `gap`, up to `length`. */
+/** Device px. */
 export function gridLines(offset: number, gap: number, length: number): number[] {
   const lines: number[] = [];
   // Counted from the first one, so that rounding does not add up
@@ -17,7 +17,6 @@ export function gridLines(offset: number, gap: number, length: number): number[]
   return lines;
 }
 
-/** Draw the squares on a canvas of the paper's size. */
 export function drawGrid(ctx: CanvasRenderingContext2D, view: View, dpr: number, color: string): void {
   const { width, height } = ctx.canvas;
   ctx.setTransform(1, 0, 0, 1, 0, 0);

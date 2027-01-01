@@ -19,7 +19,6 @@ describe('the pen that is kept', () => {
     const pen = { colors: ['#d93025', '#123456'], color: '#123456', width: 6, oklch: {} };
     savePen(pen, kept);
     expect(loadPen(kept)).toEqual(pen);
-    // Nothing of the numbers before a colour is made
     expect(kept.read()).toEqual({ colors: pen.colors, color: pen.color, width: 6 });
   });
 

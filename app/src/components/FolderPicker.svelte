@@ -19,15 +19,14 @@
     onclose,
   }: {
     title: string;
-    /** All the folders, as paths inside the saving folder. */
+    /** All of them, not only those in `at`; relative to the saving folder. */
     folders: string[];
-    /** The folder shown; '' is the saving folder itself. */
+    /** '' is the saving folder itself. */
     at: string;
-    /** The label of the button that takes the folder shown. */
+    /** The button's label. */
     confirm: string;
-    /** Whether the folder shown can be taken. */
     allowed?: (folder: string) => boolean;
-    /** A folder that is not offered: the one being moved. */
+    /** Left out of the list, with all that is in it. */
     hidden?: string;
     onat: (folder: string) => void;
     onpick: (folder: string) => void;

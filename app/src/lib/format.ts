@@ -48,7 +48,7 @@ export function toObject(s: Stroke): object {
   );
 }
 
-/** The line an object is. `null` for other kinds of objects, which stay in the file untouched. */
+/** `null` for other kinds of objects, which stay in the file untouched. */
 export function fromObject(object: unknown): Stroke | null {
   const o = object as Record<string, unknown> | null;
   if (!o || o.type !== 'stroke' || typeof o.id !== 'string') return null;
@@ -69,7 +69,6 @@ export function fromObjects(objects: unknown[]): Stroke[] {
   return objects.map(fromObject).filter((s) => s !== null);
 }
 
-/** A change as the text the core saves. */
 export function encodeChange(change: Change): string {
   return JSON.stringify({
     add: change.add.map(({ stroke, before }) => ({ object: toObject(stroke), before })),

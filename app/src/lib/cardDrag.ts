@@ -1,7 +1,6 @@
 /**
  * Drag and drop of the list's cards, with pointer events (the HTML drag and drop does not work on Linux). A mouse
  * drags as soon as it moves. A finger or a pen drags after a long press, so that they still scroll the list.
- * The card that follows the pointer is drawn by `drag/dragAnim.ts`.
  */
 import { vibrate } from '@3pino/ui-kit-web/haptics';
 import { LONG_PRESS_MS } from '@3pino/ui-kit-web/sortable';
@@ -9,19 +8,16 @@ import { DragAnimator, measureElementDragMetrics } from './drag/dragAnim';
 
 export type DragItem = { path: string; name: string; folder: boolean; locked: boolean };
 
-/** Where an item can be let go: an element to show it at, and the folder it goes into. */
 export type DropTarget = { el: HTMLElement; folder: string };
 
 export type CardDragOptions = {
-  /** The item on the card at `pressed`, or `null` where a press is not the start of a drag. */
+  /** `null` where a press does not start a drag. */
   item(pressed: Element): { item: DragItem; card: HTMLElement } | null;
-  /** Where `item` goes when let go at the point, or `null`. */
   target(x: number, y: number, item: DragItem): DropTarget | null;
-  /** Places to mark while something is held, besides the one under the pointer. */
+  /** Marked while something is held, besides the target. */
   places(): HTMLElement[];
-  /** Moves the item. False when that failed. */
+  /** False when the move failed. */
   drop(item: DragItem, folder: string): Promise<boolean>;
-  /** What scrolls the list. */
   scroller(): HTMLElement | null;
 };
 
@@ -75,7 +71,6 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
     const { pointer, type, item, card } = press;
     endPress();
     eatClick = true;
-    // It stays where it is, as a disabled control does
     if (item.locked) return;
     try {
       node.setPointerCapture(pointer);
@@ -130,7 +125,6 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
     aim(options.target(drag.x, drag.y, drag.item));
   }
 
-  /** Let go: move the item when `drop` and it is over a target. */
   async function finish(drop: boolean) {
     if (!drag) return;
     const { item, target, places, x, y } = drag;
@@ -165,7 +159,6 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
     if (press.type === 'mouse') {
       if (moved > MOUSE_SLOP) begin(e.clientX, e.clientY);
     } else if (moved > HOLD_SLOP) {
-      // Scrolling, or a line drawn across the card
       endPress();
     }
   }
@@ -184,7 +177,6 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
     if (drag?.pointer === e.pointerId) void finish(false);
   }
 
-  /** Scrolling is stopped once an item is held. */
   function touchmove(e: TouchEvent) {
     if (drag && e.cancelable) e.preventDefault();
   }

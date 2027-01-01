@@ -1,5 +1,4 @@
-//! The folder the memos are saved in (normally an Obsidian vault): the memos and folders found in it, where new
-//! memos go, and the pictures for the list, which are kept in the app's own folder.
+//! The saving folder (normally an Obsidian vault). The list's pictures are not in it but in the app's own folder.
 
 use std::{
     fs, io,
@@ -16,7 +15,6 @@ use crate::{
     prefs,
 };
 
-/// Where new memos go, inside the Vault, when nothing else is set.
 pub const DEFAULT_NEW_MEMOS: &str = "hastrok";
 
 /// Up to v0.0.2-beta.3 the folder for new memos was kept in the Vault. It is read there once; the file is left
@@ -28,7 +26,6 @@ const NEW_MEMO_FOLDER: &str = "newMemoFolder";
 #[derive(Serialize, Deserialize, Default)]
 struct Settings {
     folder: Option<String>,
-    /// The memo that was open last.
     #[serde(default)]
     last: Option<String>,
 }
@@ -87,7 +84,7 @@ fn display_name(file: &str) -> String {
     }
 }
 
-/// `path`, which is inside `root`, as it is told to the screen.
+/// With `/`, whatever the system.
 pub fn relative(root: &Path, path: &Path) -> String {
     let parts: Vec<_> = path
         .strip_prefix(root)
@@ -142,13 +139,11 @@ pub fn set_folder(data: &Path, path: &str) -> Result<(), String> {
     save_settings(data, &settings).map_err(|e| e.to_string())
 }
 
-/// The memo that was open last, if it is still there.
 pub fn last(data: &Path) -> Option<String> {
     let last = settings(data).last?;
     Path::new(&last).is_file().then_some(last)
 }
 
-/// Remember the memo at `path` as the one open last. One that has no file is not remembered.
 pub fn set_last(data: &Path, path: &Path) {
     if path.is_file() {
         remember_last(data, path);
@@ -168,7 +163,6 @@ pub fn remember_last(data: &Path, path: &Path) {
     }
 }
 
-/// The memo open last goes along when it, or a folder it is in, was renamed or moved.
 pub fn moved_last(data: &Path, from: &Path, to: &Path) {
     let last = settings(data).last.map(PathBuf::from);
     if let Some(rest) = last.as_deref().and_then(|l| l.strip_prefix(from).ok()) {
@@ -188,8 +182,7 @@ fn earlier_new_memo_folder(root: &Path) -> Option<String> {
     settings.get(NEW_MEMO_FOLDER)?.as_str().map(str::to_owned)
 }
 
-/// The folder new memos go to, inside the Vault; empty for the Vault itself. It need not exist. `settings` is the
-/// app's file of settings.
+/// Inside the Vault; empty for the Vault itself. It need not exist.
 pub fn new_memo_folder(settings: &Path, root: &Path) -> String {
     let inside = |folder: &String| files::resolve(root, folder).is_ok();
     match prefs::entries(settings).get(NEW_MEMO_FOLDER) {
@@ -210,8 +203,7 @@ pub fn set_new_memo_folder(settings: &Path, folder: &str) -> Result<(), String> 
     prefs::set_setting(settings, NEW_MEMO_FOLDER, &folder.into())
 }
 
-/// The folder for new memos goes along when it, or a folder it is in, was renamed or moved. `from` and `to` are
-/// paths inside the Vault.
+/// `from` and `to` are paths inside the Vault.
 pub fn moved_new_memo_folder(settings: &Path, root: &Path, from: &str, to: &str) {
     let chosen = new_memo_folder(settings, root);
     let moved = if chosen == from {
@@ -363,7 +355,6 @@ mod tests {
             list(&data, &vault).unwrap().memos[0].thumb.as_deref(),
             Some("data:x")
         );
-        // A picture of an older version of the memo is not shown
         fs::write(&memos[0].id, "changed").unwrap();
         assert_eq!(list(&data, &vault).unwrap().memos[0].thumb, None);
         assert!(list(&data, &root.join("missing")).is_err());
@@ -445,7 +436,6 @@ mod tests {
         assert_eq!(new_memo_folder(&settings, &vault), "手書き/メモ");
         set_new_memo_folder(&settings, "").unwrap();
         assert_eq!(new_memo_folder(&settings, &vault), "");
-        // A folder outside the Vault is not taken
         set_new_memo_folder(&settings, "../out").unwrap();
         assert_eq!(new_memo_folder(&settings, &vault), "hastrok");
         fs::remove_dir_all(&root).unwrap();
