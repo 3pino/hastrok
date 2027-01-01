@@ -1,6 +1,6 @@
 # 開発の手引き
 
-最終更新: v0.0.1-beta.1
+最終更新: v0.0.2-beta.10
 
 Hastrok の開発・確認・リリースの手順です。利用の説明は [README.md](README.md) にあります。
 
@@ -27,6 +27,8 @@ cd app/src-tauri && cargo test --lib && cargo clippy --all-targets
 ```
 
 コンパイルを伴う検査とビルドは、プルリクエストと `main` への push で CI が動かします。
+
+起動中のデスクトップ版は、`3pino-works dev hastrok` で画面を撮り、要素を読み、JavaScript を実行できます（[使い方](https://github.com/3pino/pinohub/blob/main/docs/dev-cli.md)）。
 
 ## リリース
 
