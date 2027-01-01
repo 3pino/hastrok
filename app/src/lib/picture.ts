@@ -17,7 +17,6 @@ export type Camera = { scale: number; x: number; y: number };
 
 type Size = { width: number; height: number };
 type Job = { canvas: HTMLCanvasElement; next: number };
-/** `done` is shown; `job` is the drawing that will replace it. */
 type Tile = { tx: number; ty: number; done: HTMLCanvasElement | null; job: Job | null };
 /** `whole` once it has covered the screen. */
 type Layer = { scale: number; tiles: Map<string, Tile>; whole: boolean };
@@ -29,7 +28,6 @@ function newJob(): Job {
   return { canvas, next: 0 };
 }
 
-/** The part of the world a tile shows. */
 function areaOf(tile: Tile, scale: number): Box {
   return {
     minX: (tile.tx * SIZE) / scale,
@@ -45,7 +43,7 @@ function worldContext(canvas: HTMLCanvasElement, tile: Tile, scale: number): Can
   return ctx;
 }
 
-/** The tiles on the screen, the middle one first. */
+/** The middle one first: they are drawn in this order. */
 function onScreen(camera: Camera, screen: Size): [number, number][] {
   const found: [number, number][] = [];
   const first = { x: Math.floor(-camera.x / SIZE), y: Math.floor(-camera.y / SIZE) };
@@ -69,9 +67,8 @@ function cost(strokes: Stroke[], area: Box): number {
 
 export class LinePicture {
   private strokes: Stroke[];
-  /** The tiles of the zoom being shown. */
   private layer: Layer | null = null;
-  /** Those of the last zoom that covered the screen, shown scaled while the new ones are being drawn. */
+  /** The last zoom that covered the screen, shown scaled until the new one does. */
   private older: Layer | null = null;
   /** Lines added while the picture was incomplete, drawn on top until it is complete. */
   private fresh: Stroke[] = [];
@@ -83,7 +80,6 @@ export class LinePicture {
     this.strokes = strokes;
   }
 
-  /** Draw for a dark or a light paper from now on: what is drawn for the other is dropped. */
   setDark(dark: boolean): void {
     if (dark === this.dark) return;
     this.dark = dark;
@@ -91,7 +87,6 @@ export class LinePicture {
     this.fresh = [];
   }
 
-  /** Put on the canvas what there is for `camera` now. */
   compose(ctx: CanvasRenderingContext2D, camera: Camera): void {
     const screen = ctx.canvas;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -111,7 +106,7 @@ export class LinePicture {
     }
   }
 
-  /** Draw some more of the tiles the screen lacks. True while some are still lacking. */
+  /** True while the screen still lacks some tiles. */
   work(camera: Camera, screen: Size): boolean {
     if (this.layer && this.layer.scale !== camera.scale) {
       // While the zoom is changing, show what there is; draw anew once it holds still for a frame
@@ -150,10 +145,7 @@ export class LinePicture {
       frameMs > displayMs * 1.5 ? Math.max(MIN_BUDGET, this.budget / 2) : Math.min(MAX_BUDGET, this.budget * 1.5);
   }
 
-  /**
-   * The lines are now `strokes`: `changed` were added or removed. `appended` when they were only added on top
-   * of the others.
-   */
+  /** `appended`: `changed` were only added, on top of the others. */
   update(strokes: Stroke[], changed: Stroke[], appended: boolean): void {
     this.strokes = strokes;
     if (changed.length === 0) return;
@@ -177,7 +169,7 @@ export class LinePicture {
     }
   }
 
-  /** Draw a change into a finished tile, unless that is more than the work of a frame. */
+  /** False when the change is more than the work of a frame. */
   private patch(tile: Tile, scale: number, area: Box, added: Stroke[] | null): boolean {
     const own = areaOf(tile, scale);
     if (added) {
@@ -185,7 +177,6 @@ export class LinePicture {
       drawStrokes(worldContext(tile.done!, tile, scale), added, own, detailLevel(scale), this.dark);
       return true;
     }
-    // Clear the changed part, in whole pixels, and draw the lines that touch it
     const left = Math.max(0, Math.floor(area.minX * scale - tile.tx * SIZE) - 1);
     const top = Math.max(0, Math.floor(area.minY * scale - tile.ty * SIZE) - 1);
     const right = Math.min(SIZE, Math.ceil(area.maxX * scale - tile.tx * SIZE) + 1);
@@ -209,7 +200,7 @@ export class LinePicture {
     return true;
   }
 
-  /** Go on with a tile's drawing for `left` points. Returns what is left of them. */
+  /** `left` is in points of lines; returns what is left of it. */
   private draw(tile: Tile, scale: number, left: number): number {
     const job = tile.job!;
     const area = areaOf(tile, scale);
@@ -250,7 +241,7 @@ export class LinePicture {
     }
   }
 
-  /** Free the tiles away from the screen, one tile around it kept for moving. */
+  /** One tile around the screen is kept, for moving. */
   private forget(camera: Camera, screen: Size): void {
     const around = { width: screen.width + SIZE * 2, height: screen.height + SIZE * 2 };
     const keep = new Set(

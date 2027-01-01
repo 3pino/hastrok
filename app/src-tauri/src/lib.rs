@@ -32,15 +32,13 @@ const APP_ID: &str = "hastrok";
 /// Android.
 struct Home(AppPaths);
 
-/// What the shortcuts of the app can ask for, as the argument that says it. Android has its own in
-/// `MainActivity.kt`.
+/// Android has its own in `MainActivity.kt`.
 #[cfg(desktop)]
 const SHORTCUTS: &[(&str, &str)] = &[("新しい白紙", "--new"), ("前回のメモ", "--previous")];
 
 type Memos<'a> = State<'a, Arc<Store>>;
 type Objects = Vec<Box<RawValue>>;
 
-/// What a shortcut asked for, until the screen takes it.
 #[cfg(desktop)]
 struct Launch(std::sync::Mutex<Option<String>>);
 
@@ -62,7 +60,6 @@ fn asked(args: impl IntoIterator<Item = String>) -> Option<String> {
         .map(|a| a.trim_start_matches('-').into())
 }
 
-/// The app was started again while it runs: show it, and do what was asked.
 #[cfg(desktop)]
 fn second_launch(app: &AppHandle, args: Vec<String>) {
     tauri_kit::show_main_window(app);
@@ -79,12 +76,10 @@ fn settings_file(app: &AppHandle) -> PathBuf {
     app.state::<Home>().0.settings_jsonc()
 }
 
-/// Where the records of this device and the changes not yet written are.
 fn data(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.state::<Home>().0.local_dir())
 }
 
-/// Where what can be made again is: the pictures for the list.
 fn cache(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.state::<Home>().0.cache_dir())
 }
@@ -99,7 +94,7 @@ fn home(files_dir: &str) -> Result<AppPaths, app_paths::PathError> {
     WorksHome::from_android_files_dir(files_dir)?.app(APP_ID)
 }
 
-/// The diagnostic log. It is sent to the server only when the user asks, to the one Pinohub knows.
+/// The log is sent to the server only when the user asks, to the one Pinohub knows.
 fn diag_config() -> DiagConfig {
     DiagConfig::new(APP_ID, "Hastrok", env!("CARGO_PKG_VERSION")).server_url(|ctx| {
         tauri_plugin_pinohub::get_server(ctx.app)
@@ -109,7 +104,7 @@ fn diag_config() -> DiagConfig {
     })
 }
 
-/// The saving folder, which must be there: nothing makes it anew.
+/// Fails when the folder is not there: nothing makes it anew.
 fn saving_folder(app: &AppHandle) -> Result<PathBuf, String> {
     vault::existing_folder(&data(app)?)
 }
@@ -125,7 +120,7 @@ fn memos_list(app: AppHandle, store: Memos) -> Result<vault::Listing, String> {
     vault::list(&cache(&app)?, &saving_folder(&app)?).map_err(|e| e.to_string())
 }
 
-/// A path for a new memo in `folder` of the Vault; without it, in the folder for new memos.
+/// Without `folder`, in the folder for new memos.
 #[tauri::command(async)]
 fn memo_new(
     app: AppHandle,
@@ -152,7 +147,6 @@ fn memo_open(app: AppHandle, store: Memos, id: String) -> Result<Objects, String
     Ok(objects)
 }
 
-/// The memo that was open last on this device; without it, the one changed last.
 #[tauri::command(async)]
 fn memo_previous(app: AppHandle) -> Result<Option<String>, String> {
     let data = data(&app)?;
@@ -218,7 +212,7 @@ fn folder_set(app: AppHandle, path: String) -> Result<(), String> {
     vault::set_folder(&data(&app)?, &path)
 }
 
-/// The system's folder picker. Only Android needs it from here; elsewhere the screen opens the dialog itself.
+/// Only Android needs this; elsewhere the screen opens the dialog itself.
 #[tauri::command(async)]
 fn folder_pick(app: AppHandle) -> Result<Option<String>, String> {
     #[cfg(target_os = "android")]
@@ -297,8 +291,6 @@ fn launch_take(app: AppHandle) -> Option<String> {
     app.state::<Launch>().lock().take()
 }
 
-/// The icons of Android's status and navigation bars: light ones over a dark screen, and without `dark` what
-/// goes with the system's theme. The desktops have no such bars.
 #[tauri::command(async)]
 fn bars_set(app: AppHandle, dark: Option<bool>) -> Result<(), String> {
     #[cfg(target_os = "android")]
@@ -530,7 +522,6 @@ pub fn run() {
 mod tests {
     use std::{fs, path::PathBuf};
 
-    /// An empty folder of its own for a test.
     pub fn temporary(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("hastrok-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);

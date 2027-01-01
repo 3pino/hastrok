@@ -13,18 +13,13 @@ pub const VERSION: u64 = 1;
 const OPEN: &str = "```hastrok";
 const CLOSE: &str = "```";
 
-/// Why the text of a memo file cannot be used.
 #[derive(Debug, PartialEq)]
 pub enum Unreadable {
-    /// Written by a newer version of the app.
     Newer,
-    /// There is no data block.
     NoData,
-    /// The data block cannot be read.
     Broken,
 }
 
-/// One object of the canvas, as it is written in the file.
 #[derive(Clone)]
 pub struct Object {
     pub id: String,
@@ -48,12 +43,12 @@ impl Object {
 #[derive(Serialize, Deserialize)]
 pub struct Added {
     pub object: Box<RawValue>,
-    /// The object right above it, when it goes back into the middle of the others.
+    /// Id of the object right above; `None` puts it on top.
     #[serde(default)]
     pub before: Option<String>,
 }
 
-/// What was done to a memo at one time: ids removed, then objects added.
+/// The removals are applied first.
 #[derive(Serialize, Deserialize, Default)]
 pub struct Change {
     #[serde(default)]
@@ -73,7 +68,6 @@ pub struct Memo {
     ids: HashSet<String>,
 }
 
-/// The lines between the `---` lines at the start of a file.
 fn frontmatter(text: &str) -> Option<&str> {
     let rest = text.trim_start_matches('\u{feff}').strip_prefix("---")?;
     let rest = rest.strip_prefix('\r').unwrap_or(rest).strip_prefix('\n')?;
@@ -91,13 +85,11 @@ fn version_line(line: &str) -> Option<&str> {
     line.strip_prefix("hastrok:").map(str::trim)
 }
 
-/// `text` with the format version in its front matter.
 fn with_version(text: String) -> String {
     let line = format!("hastrok: {VERSION}");
     match frontmatter(&text) {
         Some(lines) if lines.lines().any(|l| version_line(l).is_some()) => text,
         Some(_) => {
-            // Right below the opening `---`
             let at = text.find('\n').map_or(text.len(), |i| i + 1);
             let newline = if text[..at].ends_with("\r\n") {
                 "\r\n"
@@ -114,7 +106,7 @@ fn with_version(text: String) -> String {
     }
 }
 
-/// Where the content of the data block starts and ends: the last such block, which is the one this app writes.
+/// The last data block is the one this app writes.
 fn block(text: &str) -> Result<(usize, usize), Unreadable> {
     let mut at = 0;
     let mut open = None;
@@ -173,7 +165,7 @@ impl Memo {
         })
     }
 
-    /// An empty memo at the end of `text`, keeping all of it. For a new file the text is empty.
+    /// An empty memo appended to `text`, which is empty for a new file.
     pub fn adopt(text: &str) -> Memo {
         let mut before = text.to_owned();
         if !before.is_empty() {
@@ -218,7 +210,6 @@ impl Memo {
             match value {
                 Some(value) => out.push_str(value.get()),
                 None => {
-                    // One object in each line
                     out.push('[');
                     for (n, object) in self.objects.iter().enumerate() {
                         if n > 0 {
@@ -364,7 +355,6 @@ mod tests {
         let erase = change(r#"{"remove":["a","b"]}"#);
         memo.apply(&erase);
         assert_eq!(ids(&memo), ["c"]);
-        // Put back from the last removed, each below the one that was above it
         let back = change(
             r#"{"add":[{"object":{"id":"b"},"before":"c"},{"object":{"id":"a"},"before":"b"}]}"#,
         );

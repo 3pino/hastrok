@@ -15,16 +15,14 @@ use crate::{
 /// Where Obsidian keeps what was removed, when it is set to keep it inside the Vault.
 const TRASH: &str = ".trash";
 
-/// Why nothing was done. The screen is told the word for it.
+/// The screen goes by the words `Display` gives these.
 #[derive(Debug)]
 pub enum Refused {
-    /// Something of that name is there.
     Exists,
     /// Not a name a file or folder can have on every device, or not a place to move to.
     Name,
     /// There is something besides memos in it.
     Other,
-    /// A memo in it has lines that are not in its file yet.
     Unsaved,
     Failed(io::Error),
 }
@@ -114,7 +112,6 @@ fn taken(dir: &Path, name: &str, but: &Path) -> io::Result<bool> {
     }
 }
 
-/// Whether the two paths lead to one item.
 #[cfg(unix)]
 fn same(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -129,7 +126,6 @@ fn same(a: &Path, b: &Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// The first of `name`, `name 1`, `name 2`, ... that `dir` has nothing of. A memo's number goes before its ending.
 fn free_name(dir: &Path, name: &str, folder: bool) -> io::Result<String> {
     let (stem, ending) = match [SUFFIX, ".md"].iter().find(|e| name.ends_with(*e)) {
         Some(ending) if !folder => name.split_at(name.len() - ending.len()),
@@ -165,7 +161,7 @@ fn put(from: &Path, to: &Path, folder: bool) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Whether nothing but memos and folders of memos is in `dir`. What cannot be looked into counts as something else.
+/// What cannot be looked into counts as something else.
 fn only_memos(dir: &Path) -> bool {
     let Ok(mut entries) = fs::read_dir(dir) else {
         return false;
@@ -188,7 +184,7 @@ fn only_memos(dir: &Path) -> bool {
     })
 }
 
-/// The memo or folder of memos at `path`, and whether it is a folder.
+/// The `bool`: it is a folder.
 fn item(root: &Path, path: &str) -> Result<(PathBuf, bool), Refused> {
     if path.is_empty() {
         return Err(Refused::Name);
@@ -212,7 +208,6 @@ fn item(root: &Path, path: &str) -> Result<(PathBuf, bool), Refused> {
     Ok((found, folder))
 }
 
-/// Make a folder called `name` in `parent`. Returns its path.
 pub fn new_folder(root: &Path, parent: &str, name: &str) -> Result<String, Refused> {
     let dir = resolve(root, parent)?;
     check_name(name)?;
@@ -226,7 +221,7 @@ pub fn new_folder(root: &Path, parent: &str, name: &str) -> Result<String, Refus
     Ok(relative(root, &path))
 }
 
-/// Move `from` to `to`, both inside `root`.
+/// `from` and `to` are inside `root`.
 fn relocate(
     root: &Path,
     store: &Arc<Store>,
@@ -241,7 +236,6 @@ fn relocate(
     Ok(relative(root, to))
 }
 
-/// Give the memo or folder at `path` the name `name`. Returns its new path.
 pub fn rename(root: &Path, store: &Arc<Store>, path: &str, name: &str) -> Result<String, Refused> {
     let (from, folder) = item(root, path)?;
     check_name(name)?;
@@ -257,7 +251,6 @@ pub fn rename(root: &Path, store: &Arc<Store>, path: &str, name: &str) -> Result
     relocate(root, store, &from, &dir.join(file), folder)
 }
 
-/// Move the memo or folder at `path` into the folder `into`. Returns its new path.
 pub fn move_into(
     root: &Path,
     store: &Arc<Store>,
@@ -269,7 +262,6 @@ pub fn move_into(
     if from.parent() == Some(&dir) {
         return Ok(path.into());
     }
-    // A folder cannot go into itself
     if dir.starts_with(&from) {
         return Err(Refused::Name);
     }
@@ -286,7 +278,7 @@ pub fn move_into(
     relocate(root, store, &from, &dir.join(name), folder)
 }
 
-/// Move the memo or folder at `path` to the Vault's trash.
+/// Into the Vault's trash, not deleted.
 pub fn remove(root: &Path, store: &Arc<Store>, path: &str) -> Result<(), Refused> {
     let (from, folder) = item(root, path)?;
     if !store.release(&from) {

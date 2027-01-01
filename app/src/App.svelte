@@ -13,30 +13,23 @@
 
   let ready = $state(false);
   let saveFolder = $state<string | null>(null);
-  /** The settings: at first, to choose the folder to save in, and when asked for from the list. */
+  /** The settings screen is shown. */
   let choosing = $state(false);
-  /** The page opened from the settings. */
   let sub = $state<'theme' | 'diag' | null>(null);
-  /** The list cannot be shown until the access to the files is given. */
   let blocked = $state(false);
-  /** The folder shown while the one for new memos is picked. */
   let picking = $state<string | null>(null);
-  /** The folder the list shows, inside the saving folder. */
+  /** The folder the list shows, relative to the saving folder. */
   let path = $state('');
   let opened = $state.raw<{ id: string; strokes: Stroke[] } | null>(null);
-  /** The open memo is being saved, to leave it. */
   let closing = $state(false);
   let editor = $state<ReturnType<typeof Editor>>();
   let list = $state<ReturnType<typeof List>>();
-  /** What went wrong while leaving or opening a memo, and which one. */
   let error = $state.raw<{ memo: string | null; text: string } | null>(null);
   const failed = (text: string, memo: string | null = null) => (error = { memo, text });
-  /** What a shortcut asked for, until it can be done. */
   let pending: Shortcut | null = null;
 
   const canLeaveChoosing = () => choosing && saveFolder !== null && !blocked;
 
-  /** How many times `back` can be used. */
   const depth = () =>
     depthOf(path) +
     (canLeaveChoosing() ? 1 : 0) +
@@ -50,7 +43,6 @@
     else if (!opened && list?.depth()) list.back();
     else if (opened) {
       if (closing) return false;
-      // The popup of the pen closes first
       if (editor?.depth()) {
         editor.back();
         return true;
@@ -97,7 +89,6 @@
     }
   }
 
-  /** Do what a shortcut asked for, after leaving the open memo. */
   function follow() {
     if (!pending || !ready || saveFolder === null || blocked) return;
     if (opened) {
@@ -119,7 +110,6 @@
     follow();
   }
 
-  /** Show the list, at the folder for new memos. */
   async function enter() {
     path = await folder.newMemos().catch(() => '');
     blocked = false;
@@ -132,7 +122,7 @@
     void enter();
   }
 
-  /** What is on the screen, brought back after an update. */
+  /** Brought back after an update. */
   type Shown = { path: string; memo: string | null; settings: boolean; sub: 'theme' | 'diag' | null };
   let restored: Shown | null = null;
   const shownNow = (): Shown => ({ path, memo: opened?.id ?? null, settings: choosing, sub });
@@ -167,7 +157,6 @@
       await updateRestart.start().catch(() => false);
       const kept = loadPrefs();
       saveFolder = await folder.get().catch(() => null);
-      // Without the folder or the access to it there is nothing to list
       blocked = !(await allFilesGranted().catch(() => false));
       if (saveFolder === null || blocked) choosing = true;
       else {

@@ -1,8 +1,8 @@
-// How the paper looks, the same for every memo.
+// Kept for the app, not for each memo.
 
 import { keptPrefs, type Store } from './prefs';
 
-/** The papers to choose from, with the colour of the squares on each. The names are only read out, not shown. */
+/** `grid` is the colour of the squares. The names are only read out, not shown. */
 export const PAPERS = [
   { id: 'white', name: '白', color: '#ffffff', grid: '#dfe1e5', dark: false },
   { id: 'cream', name: '紙', color: '#faf3e3', grid: '#e4dac5', dark: false },

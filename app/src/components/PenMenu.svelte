@@ -23,9 +23,7 @@
     color: string;
     width: number;
     erasing: boolean;
-    /** The paper is a dark one: the colours are shown as lines would be on it. */
     dark: boolean;
-    /** What the pen has moved to. */
     hovered: Choice | null;
     onpick: (choice: Choice) => void;
   } = $props();
@@ -69,7 +67,6 @@
     {@render item({ kind: 'color', index }, place.x, place.y, nameOf(value), !erasing && color === value)}
   {/each}
   {@render item({ kind: 'palette' }, palette.x, palette.y, '色を編集', false)}
-  <!-- Where the pen touched: lifting it there switches between the pen and the eraser -->
   {@render item({ kind: 'tool' }, 0, 0, erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
 </div>
 
