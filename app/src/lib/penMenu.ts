@@ -89,6 +89,22 @@ export function pick(dx: number, dy: number, arm: Arm): Choice | null {
   return { kind: 'size', index: clamp(Math.round(-dy / STEP) - 1, 0, SIZES.length - 1) };
 }
 
+/**
+ * The thing of the popup at a point counted from its middle, if there is one there: for a press on the popup and
+ * for a finger that slides over it.
+ */
+export function under(dx: number, dy: number, arm: Arm): Choice | null {
+  const places: [Choice, Point][] = [
+    [{ kind: 'tool' }, { x: 0, y: 0 }],
+    ...SIZES.map((_, index): [Choice, Point] => [{ kind: 'size', index }, { x: 0, y: -(index + 1) * STEP }]),
+    ...Array.from({ length: arm.items }, (_, index): [Choice, Point] => [
+      index === arm.items - 1 ? { kind: 'palette' } : { kind: 'color', index },
+      armPlace(index, arm),
+    ]),
+  ];
+  return places.find(([, place]) => Math.abs(dx - place.x) <= STEP / 2 && Math.abs(dy - place.y) <= STEP / 2)?.[0] ?? null;
+}
+
 export function sameChoice(a: Choice | null, b: Choice | null): boolean {
   if (!a || !b) return a === b;
   return a.kind === b.kind && (!('index' in a) || a.index === (b as { index: number }).index);

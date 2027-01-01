@@ -1,15 +1,17 @@
 <script lang="ts">
   import CirclePlus from '@lucide/svelte/icons/circle-plus';
   import Trash from '@lucide/svelte/icons/trash';
-  import { hexToLch, lchToHex, shown, type Lch } from '../lib/color';
+  import { lchOf, lchToHex, shown, type Lch } from '../lib/color';
   import { paperOf } from '../lib/paper';
   import { PALETTE } from '../lib/penMenu';
+  import type { Made } from '../lib/penState';
 
   let {
     at,
     paper,
     colors,
     color,
+    kept,
     dark,
     onselect,
     onedit,
@@ -24,12 +26,14 @@
     colors: string[];
     /** The colour in use: the one to edit at first. */
     color: string;
+    /** The numbers the colours were made with. */
+    kept: Made;
     /** The paper is a dark one. */
     dark: boolean;
     /** A colour is to be written with, and is the one being edited. */
     onselect: (index: number) => void;
     /** The colour being edited has changed, and may change again. */
-    onedit: (index: number, value: string) => void;
+    onedit: (index: number, value: string, made: Lch) => void;
     /** It stays as it is now. */
     onedited: () => void;
     /** One more colour, at the end. */
@@ -41,7 +45,7 @@
   let selected = $state(Math.max(0, colors.indexOf(color)));
   /** The one being edited, as the three numbers: kept while it is edited, as `#rrggbb` cannot hold all of them. */
   // svelte-ignore state_referenced_locally
-  let made = $state<Lch>(hexToLch(colors[selected]));
+  let made = $state<Lch>(lchOf(colors[selected], kept[colors[selected]]));
 
   const PARTS = [
     { key: 'l', label: 'L', max: 1, step: 0.01, typed: 0.01, digits: 3 },
@@ -54,12 +58,12 @@
     const value = parseFloat(input.value);
     if (!Number.isFinite(value)) return;
     made[key] = Math.min(max, Math.max(0, value));
-    onedit(selected, lchToHex(made));
+    onedit(selected, lchToHex(made), { ...made });
   }
 
   function select(index: number) {
     selected = index;
-    made = hexToLch(colors[index]);
+    made = lchOf(colors[index], kept[colors[index]]);
     onselect(index);
   }
 
@@ -193,6 +197,7 @@
     min-width: 0;
     height: 24px;
     margin: 0;
+    accent-color: var(--paper-mark);
     touch-action: none;
   }
 

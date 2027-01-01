@@ -11,9 +11,9 @@
   --paper-panel: #ffffff;
   --paper-text: #45484d;
   --paper-line: #c3c7cd;
-  --paper-hover: #e3ebf8;
-  --paper-mark: #1a73e8;
-  --paper-on-mark: #ffffff;
+  /* What is chosen or pointed at: the design system's accent, as on a light ground, whatever the theme */
+  --paper-mark: oklch(0.45 0.11 var(--hue-accent));
+  --paper-hover: color-mix(in oklch, var(--paper-mark) 14%, transparent);
   --paper-danger: #a50e0e;
   /* The card under a finger, smaller and just above it: the folders it is dropped on are small */
   --ghost-y: -44px;
@@ -28,7 +28,6 @@
 [data-paper='cream'] {
   --paper-panel: #fffaee;
   --paper-line: #d3c9b0;
-  --paper-hover: #ece2c8;
 }
 
 [data-paper='gray'],
@@ -37,9 +36,8 @@
   --paper-panel: #1f2023;
   --paper-text: #d0d2d7;
   --paper-line: #4a4c52;
-  --paper-hover: #2f3a4f;
-  --paper-mark: #8ab4f8;
-  --paper-on-mark: #10141c;
+  --paper-mark: oklch(0.74 0.13 var(--hue-accent));
+  --paper-hover: color-mix(in oklch, var(--paper-mark) 14%, transparent);
   --paper-danger: #f28b82;
 }
 

@@ -13,7 +13,7 @@ use tauri_kit::app_paths::jsonc;
 use crate::memos::write_file;
 
 /// What the screen keeps that is a setting.
-const SETTINGS: [&str; 4] = ["background", "grid", "colors", "customColors"];
+const SETTINGS: [&str; 5] = ["background", "grid", "colors", "oklch", "customColors"];
 /// What it keeps that is only what this device last used.
 const IN_USE: [&str; 2] = ["color", "width"];
 
