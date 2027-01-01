@@ -15,7 +15,6 @@
     /** The middle of the menu's top. */
     at: { x: number; y: number };
     paper: { width: number; height: number };
-    /** The paper in use. */
     ground: PaperId;
     grid: boolean;
     onreset: () => void;

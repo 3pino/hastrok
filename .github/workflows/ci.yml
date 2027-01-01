@@ -21,7 +21,6 @@ jobs:
       - run: npx --yes -p github:3pino/works#v0.29.9 check-docs
       - run: npx --yes -p github:3pino/works#v0.29.9 check-typos
       - run: npx --yes -p github:3pino/works#v0.29.9 check-pins
-      # Icon, hue, identifier, signing key and platforms against works' apps.json
       - run: npx --yes -p github:3pino/works#v0.29.9 check-app hastrok
       - run: npx --yes -p github:3pino/works#v0.29.9 release-version check
       - uses: actions/setup-node@v7
@@ -36,7 +35,7 @@ jobs:
       - run: npm test
         working-directory: app
 
-  # Android (arm64 for real devices, debug key)
+  # arm64 for real devices, with the debug key
   android:
     runs-on: ubuntu-26.04
     steps:
@@ -48,7 +47,7 @@ jobs:
           project-path: app
           sdk-packages: platforms;android-36 platforms;android-37.0 build-tools;36.0.0
 
-  # The desktop app builds (no bundle, so no signing key)
+  # No bundle, so no signing key is needed
   desktop:
     strategy:
       fail-fast: false

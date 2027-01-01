@@ -21,7 +21,7 @@ class Bars {
   var dark: Boolean? = null
 }
 
-/** What the app needs Android's own code for. The other side is `android.rs`. */
+/** The other side is `android.rs`. */
 @TauriPlugin
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   @Command

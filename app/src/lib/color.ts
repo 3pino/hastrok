@@ -66,7 +66,6 @@ const turned = (l: number) => 0.25 + (1 - l) * 0.75;
 
 const darkened = new Map<string, string>();
 
-/** The colour a line of `color` is shown in. */
 export function shown(color: string, dark: boolean): string {
   const own = renewed(color);
   if (!dark || !isHex(own)) return own;

@@ -22,7 +22,7 @@ export type FolderInfo = {
   path: string;
   /** Listed: it has a memo somewhere below, or nothing at all but folders. */
   shown: boolean;
-  /** It has something besides memos, so it cannot be renamed, moved or removed. */
+  /** It has something besides memos and folders, so it cannot be renamed, moved or removed. */
   other: boolean;
 };
 
@@ -30,28 +30,27 @@ export type Listing = { memos: MemoInfo[]; folders: FolderInfo[] };
 
 export const memos = {
   list: () => invoke<Listing>('memos_list'),
-  /** The path for a new memo, in `folder` or else the one for new memos. The file is made with the first line. */
+  /** With `folder` `null`, in the folder for new memos. No file is made until the first line. */
   create: (name: string, folder: string | null) => invoke<string>('memo_new', { name, folder }),
   /** The memo open last, or else the one changed last. */
   previous: () => invoke<string | null>('memo_previous'),
-  /** The objects of a memo. Fails with `folder`, `newer` or `unreadable`. */
+  /** Fails with `folder`, `newer` or `unreadable`. */
   open: (id: string) => invoke<unknown[]>('memo_open', { id }),
   change: (id: string, change: string) => invoke<void>('memo_change', { id, change }),
-  /** The objects again when the file was changed by something else. */
+  /** `null` unless the file was changed by something else. */
   check: (id: string) => invoke<unknown[] | null>('memo_check', { id }),
-  /** The objects with what the file holds now. Fails with `folder`, `newer`, `unreadable` or `missing`. */
+  /** Fails with `folder`, `newer`, `unreadable` or `missing`. */
   reload: (id: string) => invoke<unknown[]>('memo_reload', { id }),
-  /** Wait until the changes are in the file. Returns where the memo is saved. */
+  /** Returns where the memo is saved, which may not be `id`. */
   flush: (id: string) => invoke<string>('memo_flush', { id }),
   close: (id: string) => invoke<string>('memo_close', { id }),
-  /** The objects of a memo, without opening it. */
   read: (id: string) => invoke<unknown[]>('memo_read', { id }),
   saveThumb: (id: string, data: string) => invoke<void>('thumb_save', { id, data }),
 };
 
 /**
- * Operations on a memo or a folder of memos, told by their paths inside the saving folder. They fail with
- * `exists`, `name`, `other` (something besides memos is in it) or `unsaved`.
+ * The paths are inside the saving folder. These fail with `exists`, `name`, `other` (something besides memos is
+ * in it) or `unsaved`.
  */
 export const items = {
   createFolder: (parent: string, name: string) => invoke<string>('item_create', { parent, name }),
@@ -62,7 +61,7 @@ export const items = {
 };
 
 export type MemoEvents = {
-  /** The file was changed by something else; these are its objects with this app's changes. */
+  /** The objects have this app's changes on top of what something else wrote. */
   reloaded: (id: string, objects: unknown[]) => void;
   /** The file could not be read any more, so the memo is now saved as another one. */
   moved: (id: string, path: string) => void;
@@ -94,17 +93,14 @@ export const folder = {
   set: (path: string) => invoke<void>('folder_set', { path }),
   /** The system's folder picker on Android. `null` when left; fails with `unsupported`. */
   pick: () => invoke<string | null>('folder_pick'),
-  /** The folder new memos go to, inside the saving folder. */
   newMemos: () => invoke<string>('new_folder_get'),
   setNewMemos: (path: string) => invoke<void>('new_folder_set', { folder: path }),
 };
 
 export type Shortcut = 'new' | 'previous';
 
-/** What a shortcut of the app asked for since the last call. */
 export const takeShortcut = () => invoke<Shortcut | null>('launch_take');
 
-/** A shortcut was used while the app runs. */
 export function onShortcut(used: () => void): () => void {
   // Android tells the page itself; the desktops send an event
   window.addEventListener('hastrok-launch', used);
@@ -136,7 +132,6 @@ export function onPenAway(left: (age: number) => void): () => void {
   return () => window.removeEventListener('hastrok-pen-away', listener);
 }
 
-/** What is kept of the pen and the paper, by name (`prefs.ts`). */
 export const prefs = {
   get: () => invoke<Record<string, unknown>>('prefs_get'),
   set: (changed: Record<string, unknown>) => invoke<void>('prefs_set', { changed }),
@@ -145,15 +140,15 @@ export const prefs = {
 let bars: Promise<unknown> = Promise.resolve();
 
 /**
- * The icons of Android's status and navigation bars: light ones over a dark screen (`dark`), dark ones over a light
- * one. `null` puts back what goes with the system's own theme. One after another, so that the last one asked stays.
+ * `dark` is about the screen under Android's system bars, not their icons; `null` follows the system's theme.
+ * One call after another, so that the last one asked stays.
  */
 export function setBars(dark: boolean | null): void {
   if (!isAndroid) return;
   bars = bars.then(() => invoke('bars_set', { dark })).catch(() => {});
 }
 
-/** Whether the app may read and write the folder (the access to all files on Android). */
+/** Android's access to all files. */
 export async function allFilesGranted(): Promise<boolean> {
   if (!isAndroid) return true;
   const r = await invoke<{ items: { id: string; ok: boolean }[] }>('plugin:shizuku|check', { items: ['all_files'] });

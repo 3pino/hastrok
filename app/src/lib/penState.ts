@@ -1,5 +1,3 @@
-// The colours to write with, and the colour and thickness in use, kept for the next memo.
-
 import { isHex, renewed } from './color';
 import { PALETTE, SIZES } from './penMenu';
 import { keptPrefs, type Kept, type Store } from './prefs';
@@ -8,10 +6,8 @@ export type Pen = { colors: string[]; color: string; width: number };
 
 const FIRST: string[] = PALETTE.slice(0, 3).map((c) => c.value);
 
-/** A new colour starts as one of the usual ones that is not there yet. */
 export const nextColor = (colors: string[]): string => (PALETTE.find((c) => !colors.includes(c.value)) ?? PALETTE[3]).value;
 
-/** The colours of a kept list that are colours, as they are now, each once. */
 const listed = (saved: unknown) =>
   Array.isArray(saved) ? [...new Set(saved.filter(isHex).map((c) => renewed(c).toLowerCase()))] : [];
 

@@ -13,14 +13,12 @@ export function toWorld(view: View, p: Point): Point {
   return { x: (p.x - view.x) / view.scale, y: (p.y - view.y) / view.scale };
 }
 
-/** Zoom by `factor`, keeping what is under `at` where it is. */
 export function zoomAt(view: View, at: Point, factor: number): View {
   const scale = Math.min(Math.max(view.scale * factor, MIN_SCALE), MAX_SCALE);
   const k = scale / view.scale;
   return { scale, x: at.x - (at.x - view.x) * k, y: at.y - (at.y - view.y) * k };
 }
 
-/** Two fingers moved from `from` to `to`: zoom by their distance and follow their middle. */
 export function pinch(view: View, from: [Point, Point], to: [Point, Point]): View {
   const middle = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const length = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -32,10 +30,7 @@ export function pinch(view: View, from: [Point, Point], to: [Point, Point]): Vie
   return { scale: zoomed.scale, x: zoomed.x + m1.x - m0.x, y: zoomed.y + m1.y - m0.y };
 }
 
-/**
- * How a memo with its lines in `content` is shown when it is opened: as it is when that shows all of it, else
- * all of it in the middle, without enlarging. `top` is left free of lines, for what lies over the paper there.
- */
+/** Never enlarges. `top` is left free of lines, for what lies over the paper there. */
 export function fit(content: Box | null, width: number, height: number, top = 0): View {
   const plain = { scale: 1, x: 0, y: 0 };
   if (!content) return plain;

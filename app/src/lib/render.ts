@@ -7,15 +7,11 @@ const DOT = 1e-3;
 
 const paths = new WeakMap<Stroke, { level: number; path: Path2D }>();
 
-/**
- * How finely a picture of `scale` device pixels per world unit is drawn: what would be smaller than one of its
- * pixels is left out. A power of two, so that lines are shaped again only when the zoom has about doubled.
- */
+/** `scale` is device pixels per world unit. Powers of two: lines are shaped again only as the zoom doubles. */
 export function detailLevel(scale: number): number {
   return Math.ceil(Math.log2(scale));
 }
 
-/** The path of a finished line at a level of detail. The line itself keeps all its points. */
 function pathOf(s: Stroke, level: number): Path2D {
   const cached = paths.get(s);
   if (cached?.level === level) return cached.path;
@@ -38,7 +34,7 @@ export function clear(ctx: CanvasRenderingContext2D): void {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
-/** Draw the finished lines that are inside `visible` (world coordinates). `dark` for a dark paper. */
+/** `visible` is in world coordinates. */
 export function drawStrokes(
   ctx: CanvasRenderingContext2D,
   strokes: Stroke[],
@@ -56,7 +52,7 @@ export function drawStrokes(
   }
 }
 
-/** Draw the segments of a line that is being written, from the point at index `from`. */
+/** `from` counts points, not numbers of `points`. */
 export function drawSegments(ctx: CanvasRenderingContext2D, s: Stroke, from: number, dark = false): void {
   const p = s.points;
   ctx.lineCap = 'round';
@@ -79,7 +75,6 @@ export function contentOf(strokes: Stroke[]): Box | null {
   return strokes.length > 0 ? strokes.map(bounds).reduce(union) : null;
 }
 
-/** A small picture of the lines, as a data URL. */
 export function thumbnail(strokes: Stroke[], width = 240, height = 160): string {
   const canvas = document.createElement('canvas');
   canvas.width = width;

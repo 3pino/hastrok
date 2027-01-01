@@ -30,22 +30,20 @@
     onsettings,
     onreload,
   }: {
-    /** The folder shown, inside the saving folder. */
+    /** Relative to the saving folder. */
     path: string;
-    /** What went wrong while leaving or opening a memo; `memo` is the one it happened to. */
+    /** `memo` is the id of the memo it happened to. */
     error: { memo: string | null; text: string } | null;
-    /** Show another folder. */
     onfolder: (path: string) => void;
     onback: () => void;
     onopen: (id: string) => void;
     onnew: () => void;
     onprevious: () => void;
     onsettings: () => void;
-    /** The list is read again because the user asked. */
+    /** Only when the user asks, not on reloads for changes. */
     onreload: () => void;
   } = $props();
 
-  /** A folder or a memo, by its path inside the saving folder. */
   type Item = DragItem;
   type Dialog =
     | { kind: 'menu'; item: Item | null }
@@ -62,24 +60,19 @@
   const reason = (e: unknown) => REFUSED[String(e)] ?? 'できませんでした';
 
   let listing = $state<Listing | null>(null);
-  /** The folder for new memos, inside the saving folder. It may not be there yet. */
+  /** Relative to the saving folder; it may not be there yet. */
   let newMemos = $state('');
   let dialog = $state<Dialog | null>(null);
-  /** The name being typed on a card. */
   let editing = $state<{ path: string; name: string; typed: string } | null>(null);
-  /** The path of the item whose new name is being saved. */
   let renaming = '';
-  /** What went wrong with an item, shown on its card. */
   let problem = $state<{ path: string; text: string } | null>(null);
   let message = $state('');
   let alive = true;
 
   const folders = $derived((listing?.folders ?? []).filter((f) => f.shown && parentOf(f.path) === path));
   const shown = $derived((listing?.memos ?? []).filter((m) => m.folder === path));
-  /** The error of a memo that is not on this list goes to the top of it. */
   const atTop = $derived(error && !shown.some((m) => m.id === error.memo) ? error.text : '');
 
-  /** How many times `back` can be used here. */
   export const depth = () =>
     dialog ? 1 + (dialog.kind === 'move' ? depthOf(dialog.at) : 0) : editing ? 1 : 0;
 
@@ -93,7 +86,7 @@
     editing = null;
   }
 
-  /** Pictures for the memos that came from elsewhere, one after another so that the list stays usable. */
+  /** One after another, so that the list stays usable. */
   async function makePictures() {
     for (const memo of listing?.memos ?? []) {
       if (!alive) return;
@@ -112,7 +105,6 @@
   let loading: Promise<void> | null = null;
   let again = false;
 
-  /** Show what the Vault holds now. A change seen while loading is loaded right after. */
   function load(): Promise<void> {
     if (loading) {
       again = true;
@@ -159,7 +151,6 @@
     dialog = next;
   }
 
-  /** Run an operation on an item. What goes wrong is shown on its card. */
   async function run(item: Item, operation: () => Promise<unknown>): Promise<boolean> {
     dialog = null;
     problem = null;
@@ -195,7 +186,7 @@
     editing = { path: item.path, name: item.name, typed: item.name };
   }
 
-  /** Give the item on the card the name typed. `stay` keeps the field open when the name is refused. */
+  /** `stay` keeps the field open when the name is refused. */
   async function rename(stay: boolean) {
     const edit = editing;
     if (!edit || renaming) return;
@@ -247,7 +238,6 @@
 
   const drag: CardDragOptions = {
     item(pressed) {
-      // The menu and the name being typed are used by themselves
       if (pressed.closest('.anchor, form')) return null;
       const card = pressed.closest<HTMLElement>('.card');
       const at = card?.dataset.path;
@@ -258,7 +248,6 @@
     },
     target(x, y, item) {
       const under = document.elementFromPoint(x, y);
-      // Back stands for the folder above
       const up = under?.closest<HTMLElement>('.memo-list [aria-label="戻る"]');
       if (up) return canMoveInto(item.path, parentOf(path)) ? { el: up, folder: parentOf(path) } : null;
       const card = under?.closest<HTMLElement>('.card[data-folder]');
@@ -276,7 +265,6 @@
   };
 
   $effect(() => {
-    // Nothing to watch yet in a folder that is not there
     void watch(path, null).catch(() => {});
   });
 
@@ -304,7 +292,6 @@
   </div>
 {/snippet}
 
-<!-- The name of a card is tapped to change it; the rest of the card opens -->
 {#snippet caption(target: Item)}
   <div class="caption">
     {#if editing?.path === target.path}
@@ -357,7 +344,6 @@
   {#if listing === null && !message}
     <StatusLine busy>読み込み中</StatusLine>
   {:else}
-    <!-- From the top of the list straight to where new memos go -->
     {#if !path && newMemos}
       <div class="shortcut">
         <Button icon={FolderIcon} onclick={() => onfolder(newMemos)}>メモの保存先</Button>

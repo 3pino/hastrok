@@ -7,7 +7,7 @@ export const SIZES = [
   { name: '太', value: 6, dot: 13 },
 ] as const;
 
-/** The usual colours, with their names. The first three are the ones there at first. */
+/** The first three are the ones there at first. */
 export const PALETTE = [
   { name: '黒', value: '#202124' },
   { name: '赤', value: '#d93025' },
@@ -23,13 +23,12 @@ export const PALETTE = [
   { name: '黄', value: '#cb9e01' },
 ] as const;
 
-/** Between the things of an arm. */
+/** px between the things of an arm. */
 export const STEP = 46;
 /** Half the width of an arm. */
 export const HALF = 31;
 const CORNER = 22;
 const INNER_CORNER = 9;
-/** From a popup that is moved into sight to the edge of the paper, at least. */
 const MARGIN = 6;
 const UP = 3 * STEP + 28;
 
@@ -39,7 +38,7 @@ export type Choice =
   | { kind: 'tool' }
   | { kind: 'palette' };
 
-/** The right arm: the colours and then the palette, in more rows than one when the paper is too narrow. */
+/** The right arm. `items`: the colours and then the palette. */
 export type Arm = { items: number; columns: number; rows: number };
 
 type Point = { x: number; y: number };
@@ -51,7 +50,7 @@ export function rightArm(colors: number, width: number): Arm {
   return { items, columns, rows: Math.ceil(items / columns) };
 }
 
-/** Where the `index`th thing of the right arm is, from the middle. */
+/** From the middle of the popup. */
 export const armPlace = (index: number, arm: Arm): Point => ({
   x: ((index % arm.columns) + 1) * STEP,
   y: Math.floor(index / arm.columns) * STEP,
@@ -60,7 +59,6 @@ export const armPlace = (index: number, arm: Arm): Point => ({
 const rightEnd = (arm: Arm) => HALF + arm.columns * STEP + 4;
 const bottom = (arm: Arm) => (arm.rows - 1) * STEP + HALF;
 
-/** Where the middle of the popup goes for it to be seen whole: at the point, moved only as far as that takes. */
 export function inSight(at: Point, paper: { width: number; height: number }, arm: Arm): Point {
   return {
     x: Math.max(HALF + MARGIN, Math.min(at.x, paper.width - rightEnd(arm) - MARGIN)),
@@ -70,10 +68,7 @@ export function inSight(at: Point, paper: { width: number; height: number }, arm
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-/**
- * What moving the pen this far from where it touched picks: the switch between the pen and the eraser without
- * moving, nothing to the left or down.
- */
+/** `dx` and `dy` are from where the pen touched. */
 export function pick(dx: number, dy: number, arm: Arm): Choice | null {
   if (Math.hypot(dx, dy) < STEP * 0.55) return { kind: 'tool' };
   // With more rows than one, moving to the right and down reaches the rows below the first
@@ -94,7 +89,7 @@ export function sameChoice(a: Choice | null, b: Choice | null): boolean {
   return a.kind === b.kind && (!('index' in a) || a.index === (b as { index: number }).index);
 }
 
-/** The frame around the arms, as an SVG path with the middle at (0, 0). */
+/** The middle is at (0, 0). */
 export function outline(arm: Arm): string {
   const w = HALF;
   const r = CORNER;

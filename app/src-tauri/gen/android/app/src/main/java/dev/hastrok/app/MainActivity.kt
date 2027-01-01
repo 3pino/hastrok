@@ -21,7 +21,6 @@ class MainActivity : TauriActivity() {
     /** The same button pressed without a touch: this is once, and the two keys after it are twice and three times. */
     private const val PEN_CLICK = 600
 
-    /** What a shortcut asked for, until the page takes it. */
     var launch: String? = null
   }
 
@@ -78,7 +77,6 @@ class MainActivity : TauriActivity() {
     return super.dispatchGenericMotionEvent(event)
   }
 
-  /** What a long press on the app's icon offers. */
   private fun publishShortcuts() {
     val shortcuts = listOf("new" to "新しい白紙", "previous" to "前回のメモ").mapIndexed { rank, (action, label) ->
       ShortcutInfoCompat.Builder(this, action)

@@ -1,5 +1,4 @@
-// The theme shared by the 3pino Works apps (works' docs/themes.md).
-// The paper and the ink are content, so a theme leaves them as they are.
+// The paper and the ink are content, so a theme leaves them as they are (works' docs/themes.md).
 
 import { ThemeStore } from '@3pino/app-kit-web/theme';
 

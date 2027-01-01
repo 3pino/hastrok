@@ -32,24 +32,21 @@
   }: {
     /** The saving folder. */
     current: string | null;
-    /** The folder shown while the one for new memos is picked; `null` when it is not. */
+    /** The folder shown while picking the one for new memos, not yet chosen; `null` when not picking. */
     picking: string | null;
     onpicking: (picking: string | null) => void;
-    /** The page opened from the settings. */
     sub: 'theme' | 'diag' | null;
     onsub: (sub: 'theme' | 'diag' | null) => void;
     onchosen: (path: string) => void;
-    /** The app may read and write files. */
+    /** Called when the app may access the files. */
     onaccess: () => void;
     onback?: () => void;
   } = $props();
 
   let granted = $state(!isAndroid);
   let message = $state('');
-  /** The folder for new memos, inside the saving folder. */
   let newMemos = $state<string | null>(null);
   let folders = $state<string[]>([]);
-  /** What the update and the diagnostic log have to say, shown in place. */
   let updateNotice = $state('');
   let diagNotice = $state.raw<{ text: string; error: boolean; action?: { label: string; run: () => void } } | null>(null);
 
