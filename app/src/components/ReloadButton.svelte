@@ -2,8 +2,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
 
-  // Reloading says nothing by itself: the icon turns until it is done, and whatever went wrong is shown where
-  // the caller keeps its errors.
+  // Reloading says nothing by itself: the icon turns until it is done. `onreload` shows what goes wrong itself.
   let { onreload }: { onreload: () => Promise<unknown> } = $props();
 
   /** One turn of the icon, ms: it turns at least once, so that a reload that is done at once is seen too. */

@@ -67,7 +67,7 @@
   let dialog = $state<Dialog | null>(null);
   /** The name being typed on a card. */
   let editing = $state<{ path: string; name: string; typed: string } | null>(null);
-  /** The item being renamed. */
+  /** The path of the item whose new name is being saved. */
   let renaming = '';
   /** What went wrong with an item, shown on its card. */
   let problem = $state<{ path: string; text: string } | null>(null);
@@ -79,7 +79,7 @@
   /** The error of a memo that is not on this list goes to the top of it. */
   const atTop = $derived(error && !shown.some((m) => m.id === error.memo) ? error.text : '');
 
-  /** How often back can be used here. */
+  /** How many times `back` can be used here. */
   export const depth = () =>
     dialog ? 1 + (dialog.kind === 'move' ? depthOf(dialog.at) : 0) : editing ? 1 : 0;
 
@@ -455,12 +455,10 @@
     -webkit-touch-callout: none;
   }
 
-  /* While it is held */
   .card:global(.is-dragging) {
     opacity: 0.4;
   }
 
-  /* Where it would go */
   .card:global(.drop-target) .picture {
     outline: 3px solid var(--accent);
     background: var(--accent-soft);

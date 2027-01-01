@@ -23,7 +23,6 @@ describe('paths inside the saving folder', () => {
   });
 
   it('tells where something can move to', () => {
-    // Not where it is already, nor into itself or below it
     expect(canMoveInto('a/b', 'a')).toBe(false);
     expect(canMoveInto('a/b', 'a/b')).toBe(false);
     expect(canMoveInto('a/b', 'a/b/c')).toBe(false);

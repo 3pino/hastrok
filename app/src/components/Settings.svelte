@@ -1,6 +1,5 @@
 <script lang="ts">
-  // The settings: where the memos are saved, the theme, and about the app. Before a folder is chosen (or while the
-  // files cannot be accessed) only the folder is asked for.
+  // Before a folder is chosen (or while the files cannot be accessed) only the folder is asked for.
   import { onMount } from 'svelte';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import FolderIcon from '@lucide/svelte/icons/folder';
@@ -42,7 +41,6 @@
     onchosen: (path: string) => void;
     /** The app may read and write files. */
     onaccess: () => void;
-    /** Left out while the folder has to be chosen first. */
     onback?: () => void;
   } = $props();
 
@@ -180,7 +178,6 @@
     <Section title="保存先">
       {@render saving()}
     </Section>
-    <!-- On a phone only with a Pinohub which has the themes -->
     {#if theme.state?.available}
       <Section title="外観">
         <ThemeRow {theme} onclick={() => onsub('theme')} />

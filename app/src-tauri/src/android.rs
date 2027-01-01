@@ -62,7 +62,6 @@ pub fn pick_folder(app: &AppHandle) -> Result<Option<String>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Light icons on the system's bars over a dark screen; without `dark`, what goes with the system's theme.
 pub fn set_bars(app: &AppHandle, dark: Option<bool>) -> Result<(), String> {
     app.state::<Device<Wry>>()
         .0

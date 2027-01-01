@@ -34,17 +34,17 @@ export const memos = {
   create: (name: string, folder: string | null) => invoke<string>('memo_new', { name, folder }),
   /** The memo open last, or else the one changed last. */
   previous: () => invoke<string | null>('memo_previous'),
-  /** The objects of a memo. Fails with `newer` or `unreadable`. */
+  /** The objects of a memo. Fails with `folder`, `newer` or `unreadable`. */
   open: (id: string) => invoke<unknown[]>('memo_open', { id }),
   change: (id: string, change: string) => invoke<void>('memo_change', { id, change }),
   /** The objects again when the file was changed by something else. */
   check: (id: string) => invoke<unknown[] | null>('memo_check', { id }),
-  /** The objects with what the file holds now. Fails with `newer`, `unreadable` or `missing`. */
+  /** The objects with what the file holds now. Fails with `folder`, `newer`, `unreadable` or `missing`. */
   reload: (id: string) => invoke<unknown[]>('memo_reload', { id }),
   /** Wait until the changes are in the file. Returns where the memo is saved. */
   flush: (id: string) => invoke<string>('memo_flush', { id }),
   close: (id: string) => invoke<string>('memo_close', { id }),
-  /** The objects of a memo, without opening it (for its picture). */
+  /** The objects of a memo, without opening it. */
   read: (id: string) => invoke<unknown[]>('memo_read', { id }),
   saveThumb: (id: string, data: string) => invoke<void>('thumb_save', { id, data }),
 };

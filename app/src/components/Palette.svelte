@@ -20,7 +20,6 @@
     /** The middle of the popup the palette was asked for in. */
     at: { x: number; y: number };
     paper: { width: number; height: number };
-    /** The colours there are, all of them in the popup. */
     colors: string[];
     /** The colour in use: the one to edit at first. */
     color: string;
@@ -49,7 +48,6 @@
     { key: 'h', label: 'H', max: 360, step: 1, typed: 1, digits: 0 },
   ] as const;
 
-  /** What is typed is taken when it is a number, kept inside its range. */
   function take(key: keyof Lch, max: number, input: HTMLInputElement) {
     const value = parseFloat(input.value);
     if (!Number.isFinite(value)) return;

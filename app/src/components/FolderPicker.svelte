@@ -27,7 +27,7 @@
     confirm: string;
     /** Whether the folder shown can be taken. */
     allowed?: (folder: string) => boolean;
-    /** A folder that is not offered: the one being moved. */
+    /** A folder left out of the list: neither it nor what is in it can be taken. */
     hidden?: string;
     onat: (folder: string) => void;
     onpick: (folder: string) => void;

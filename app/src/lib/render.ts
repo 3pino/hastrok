@@ -79,7 +79,7 @@ export function contentOf(strokes: Stroke[]): Box | null {
   return strokes.length > 0 ? strokes.map(bounds).reduce(union) : null;
 }
 
-/** A small picture of the lines for the list, as a data URL. */
+/** A small picture of the lines, as a data URL. */
 export function thumbnail(strokes: Stroke[], width = 240, height = 160): string {
   const canvas = document.createElement('canvas');
   canvas.width = width;

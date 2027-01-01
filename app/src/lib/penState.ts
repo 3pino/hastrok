@@ -6,7 +6,6 @@ import { keptPrefs, type Kept, type Store } from './prefs';
 
 export type Pen = { colors: string[]; color: string; width: number };
 
-/** The colours there are at first. */
 const FIRST: string[] = PALETTE.slice(0, 3).map((c) => c.value);
 
 /** A new colour starts as one of the usual ones that is not there yet. */

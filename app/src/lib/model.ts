@@ -85,7 +85,7 @@ function segmentDistance(px: number, py: number, ax: number, ay: number, bx: num
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
-/** Whether a circle at (x, y) touches the line (the eraser). */
+/** Whether a circle at (x, y) touches the line. */
 export function hits(s: Stroke, x: number, y: number, radius: number): boolean {
   const reach = radius + s.width / 2;
   if (!overlaps(bounds(s), { minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius })) {

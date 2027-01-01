@@ -109,7 +109,6 @@
     isolation: isolate;
   }
 
-  /* Behind what the pen has moved to */
   .item.hovered::before {
     content: '';
     position: absolute;

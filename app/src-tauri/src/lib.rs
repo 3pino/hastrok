@@ -75,7 +75,6 @@ fn second_launch(app: &AppHandle, args: Vec<String>) {
     }
 }
 
-/// The settings, as the other 3pino Works apps keep theirs.
 fn settings_file(app: &AppHandle) -> PathBuf {
     app.state::<Home>().0.settings_jsonc()
 }
@@ -246,7 +245,6 @@ fn new_folder_set(app: AppHandle, folder: String) -> Result<(), String> {
     vault::set_new_memo_folder(&settings_file(&app), &folder)
 }
 
-/// What is kept of the pen and the paper.
 #[tauri::command(async)]
 fn prefs_get(app: AppHandle) -> Result<Map<String, Value>, String> {
     Ok(prefs::get(&settings_file(&app), &data(&app)?))
@@ -389,7 +387,6 @@ struct Told {
     path: Option<PathBuf>,
 }
 
-/// Pass what happened to a memo on to the screen.
 fn tell(app: &AppHandle, event: Event) {
     let (name, id, objects, path) = match event {
         Event::Reloaded { id, objects } => ("memo-reloaded", id, Some(objects), None),
@@ -458,16 +455,14 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_diag::init(diag_config()))
         .plugin(tauri_plugin_pinohub::init())
-        // The theme shared by the apps (on a phone, pinohub has the files)
         .plugin(tauri_plugin_theme::init(APP_ID))
-        // Desktop updater (updater and process plugins). No-op on Android.
         .with_updater();
 
     #[cfg(desktop)]
     let builder = builder.with_window_state_at(paths.window_state_json());
 
     let builder = builder
-        // Saves before an update and brings the screen back. After the single-instance and window-state plugins
+        // Registered after the single-instance and window-state plugins
         .plugin(tauri_plugin_update_restart::init(APP_ID))
         .setup(move |app| {
             let handle = app.handle().clone();
