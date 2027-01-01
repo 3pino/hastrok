@@ -36,6 +36,8 @@ notify = "8"
 # The folder dialog (Android's own is in DevicePlugin.kt), and the app's own update. The updater's plugins are
 # registered by tauri-kit, but their permissions are found only through a direct dependency
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# The developer CLI: `3pino-works dev hastrok`
+tauri-plugin-dev = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"

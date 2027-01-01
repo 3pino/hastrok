@@ -508,7 +508,9 @@ pub fn run() {
         ]);
 
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_dialog::init());
+    let builder = builder
+        .plugin(tauri_plugin_dev::init(APP_ID))
+        .plugin(tauri_plugin_dialog::init());
 
     #[cfg(target_os = "android")]
     let builder = builder
