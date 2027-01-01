@@ -3,9 +3,12 @@ package dev.hastrok.app
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.view.WindowCompat
 import app.tauri.annotation.ActivityCallback
@@ -24,6 +27,25 @@ class Bars {
 /** The other side is `android.rs`. */
 @TauriPlugin
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
+  private var page: WebView? = null
+  private var writing = false
+
+  override fun load(webView: WebView) {
+    page = webView
+    webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> keepCorner() }
+  }
+
+  // A finger slides from the round button in the top right corner over the popup there, which the system would take
+  // for "back". 200dp is the most it leaves to an app on one edge
+  private fun keepCorner() {
+    val view = page ?: return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    val density = view.resources.displayMetrics.density
+    view.systemGestureExclusionRects =
+      if (writing) listOf(Rect(view.width - (48 * density).toInt(), 0, view.width, (200 * density).toInt()))
+      else emptyList()
+  }
+
   @Command
   fun filesDir(invoke: Invoke) {
     invoke.resolve(JSObject().put("filesDir", activity.filesDir.absolutePath))
@@ -42,6 +64,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   fun setBars(invoke: Invoke) {
     val asked = invoke.parseArgs(Bars::class.java).dark
     activity.runOnUiThread {
+      // The page gives `dark` only while the writing screen is shown
+      writing = asked != null
+      keepCorner()
       val mode = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
       val dark = asked ?: (mode == Configuration.UI_MODE_NIGHT_YES)
       val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
