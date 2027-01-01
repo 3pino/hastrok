@@ -31,7 +31,7 @@
   import { inSight, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, nextColor, savePen } from '../lib/penState';
-  import { isAndroid, memos, onMemoEvents, onPenButton, setBars, watch } from '../lib/native';
+  import { isAndroid, memos, onMemoEvents, onPenAway, onPenButton, setBars, watch } from '../lib/native';
 
   let {
     id,
@@ -138,6 +138,8 @@
   let beforeTouch: View | null = null;
   /** A pen is on the screen or hovering over it; touches are then the hand holding it. */
   let penNear = false;
+  /** When the pen last left the screen, on the clock of the events. */
+  let penGone = 0;
 
   // ---- drawing ----
 
@@ -598,11 +600,19 @@
   }
 
   function near(e: PointerEvent) {
-    if (e.pointerType === 'pen') seePen();
+    // A movement of the hovering pen may be handed over after the news that it has gone
+    if (e.pointerType === 'pen' && e.timeStamp > penGone) seePen();
   }
 
   function leave(e: PointerEvent) {
     if (e.pointerType === 'pen' && !drag) penNear = false;
+  }
+
+  /** The same, told by Android, whose web view has no event for it. It comes just before each touch as well. */
+  function penAway(age: number) {
+    if (drag) return;
+    penGone = performance.now() - age;
+    penNear = false;
   }
 
   // ---- the popup ----
@@ -847,6 +857,7 @@
     };
     const focus = () => void check();
     const offButton = onPenButton(penButton);
+    const offAway = onPenAway(penAway);
     void watchFile();
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', focus);
@@ -867,6 +878,7 @@
       setBars(null);
       clearTimeout(takenTimer);
       offButton();
+      offAway();
       cancelAnimationFrame(frame);
       observer.disconnect();
       area.removeEventListener('wheel', wheel);
