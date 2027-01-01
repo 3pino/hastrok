@@ -64,7 +64,8 @@
   </button>
 {/snippet}
 
-<!-- No click after a touch: by then the popup may be gone, and the click would go to what is under it -->
+<!-- No click after a touch: by then the popup may be gone, and the click would go to what is under it. Listened on
+     the node itself, as a delegated handler does not see the event once the node is out of the page -->
 <div
   class="pen-menu"
   role="group"
@@ -72,7 +73,7 @@
   style:left="{at.x}px"
   style:top="{at.y}px"
   onpointerdown={onpress}
-  ontouchend={(e) => e.preventDefault()}
+  {@attach (node) => node.addEventListener('touchend', (e) => e.preventDefault())}
 >
   <svg width="1" height="1" aria-hidden="true"><path d={outline(arm)} /></svg>
   {#each SIZES as size, index (size.value)}
