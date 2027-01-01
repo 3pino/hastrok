@@ -61,7 +61,6 @@ function onScreen(camera: Camera, screen: Size): [number, number][] {
   return found.sort((a, b) => far(a) - far(b));
 }
 
-/** How much drawing the lines that touch `area` takes. */
 function cost(strokes: Stroke[], area: Box): number {
   let points = 0;
   for (const s of strokes) if (overlaps(bounds(s), area)) points += pointCount(s);
@@ -78,7 +77,6 @@ export class LinePicture {
   private fresh: Stroke[] = [];
   private lastScale = 0;
   private budget = FIRST_BUDGET;
-  /** The lines are drawn for a dark paper. */
   private dark = false;
 
   constructor(strokes: Stroke[]) {
@@ -147,7 +145,6 @@ export class LinePicture {
     return false;
   }
 
-  /** Less work in a frame when the last one was late, more when it was on time. */
   tune(frameMs: number, displayMs: number): void {
     this.budget =
       frameMs > displayMs * 1.5 ? Math.max(MIN_BUDGET, this.budget / 2) : Math.min(MAX_BUDGET, this.budget * 1.5);

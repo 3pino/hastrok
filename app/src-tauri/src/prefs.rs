@@ -1,6 +1,5 @@
-//! The settings, and what is kept of the pen. The settings are in `~/.3pino-works/hastrok/settings.jsonc`, as with
-//! the other 3pino Works apps: the user may edit it, and a sync may carry it to other devices. The pen in use is
-//! kept with this device's records.
+//! The settings, and what is kept of the pen. The settings are in `~/.3pino-works/hastrok/settings.jsonc`: the user
+//! may edit it, and a sync may carry it to other devices. The pen in use is kept with this device's records.
 
 use std::{
     fs,

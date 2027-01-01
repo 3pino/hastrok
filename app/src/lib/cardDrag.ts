@@ -21,7 +21,6 @@ export type CardDragOptions = {
   places(): HTMLElement[];
   /** Moves the item. False when that failed. */
   drop(item: DragItem, folder: string): Promise<boolean>;
-  /** What scrolls the list. */
   scroller(): HTMLElement | null;
 };
 
@@ -130,7 +129,6 @@ function attach(node: HTMLElement, options: CardDragOptions): () => void {
     aim(options.target(drag.x, drag.y, drag.item));
   }
 
-  /** Let go: move the item when `drop` and it is over a target. */
   async function finish(drop: boolean) {
     if (!drag) return;
     const { item, target, places, x, y } = drag;

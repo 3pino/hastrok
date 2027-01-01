@@ -23,7 +23,6 @@ use serde_json::value::RawValue;
 
 use crate::document::{Change, Memo, Unreadable};
 
-/// The end of a memo's file name.
 pub const SUFFIX: &str = ".hastrok.md";
 
 /// What the screen is told about a memo it may have open.
@@ -186,7 +185,6 @@ pub fn write_file(path: &Path, data: &[u8]) -> io::Result<()> {
     replace(&temporary, path, || Ok(true)).map(|_| ())
 }
 
-/// The name of a memo file without its ending.
 fn base_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     name.strip_suffix(".md")
@@ -573,7 +571,7 @@ impl Store {
             .map_or_else(|| PathBuf::from(id), |s| s.path.clone())
     }
 
-    /// The objects of an open memo with what its file holds now, for the reload button.
+    /// The objects of an open memo with what its file holds now.
     pub fn reload(self: &Arc<Self>, id: &str) -> Result<Vec<Box<RawValue>>, String> {
         // What is not written yet goes in first; on failure it stays on top of what is read below
         let _ = self.flush(id);

@@ -36,7 +36,7 @@
 
   const canLeaveChoosing = () => choosing && saveFolder !== null && !blocked;
 
-  /** How often back can be used. */
+  /** How many times `back` can be used. */
   const depth = () =>
     depthOf(path) +
     (canLeaveChoosing() ? 1 : 0) +
@@ -158,7 +158,6 @@
     } else if (memo) await open(memo);
   }
 
-  // Viewport (the app is as tall as what the keyboard leaves in sight), context menu, developer tools and back
   startAppShell({ nav: { depth, back }, depthKey: 'hastrokDepth', backNav: 'always' });
 
   onMount(() => {

@@ -1,5 +1,5 @@
-// The popup that changes the pen: the thickness above, the colours to the right, the eraser in the middle.
-// What a movement picks is counted from where the pen touched.
+// The popup that changes the pen: the thickness above, the colours to the right, the switch between the pen and the
+// eraser in the middle. What a movement picks is counted from where the pen touched.
 
 export const SIZES = [
   { name: '細', value: 1.5, dot: 3 },
@@ -60,10 +60,7 @@ export const armPlace = (index: number, arm: Arm): Point => ({
 const rightEnd = (arm: Arm) => HALF + arm.columns * STEP + 4;
 const bottom = (arm: Arm) => (arm.rows - 1) * STEP + HALF;
 
-/**
- * Where the middle of the popup goes when it must be seen whole: at the point, moved as far as that takes. Only for
- * the popup asked for with a button on the screen; a touch on the paper puts the middle right where it was.
- */
+/** Where the middle of the popup goes for it to be seen whole: at the point, moved only as far as that takes. */
 export function inSight(at: Point, paper: { width: number; height: number }, arm: Arm): Point {
   return {
     x: Math.max(HALF + MARGIN, Math.min(at.x, paper.width - rightEnd(arm) - MARGIN)),
@@ -73,7 +70,10 @@ export function inSight(at: Point, paper: { width: number; height: number }, arm
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-/** What moving the pen this far from where it touched picks: the eraser without moving, nothing to the left or down. */
+/**
+ * What moving the pen this far from where it touched picks: the switch between the pen and the eraser without
+ * moving, nothing to the left or down.
+ */
 export function pick(dx: number, dy: number, arm: Arm): Choice | null {
   if (Math.hypot(dx, dy) < STEP * 0.55) return { kind: 'tool' };
   // With more rows than one, moving to the right and down reaches the rows below the first

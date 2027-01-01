@@ -1,6 +1,6 @@
 /**
- * `dragAnim.ts` and `drag.css` are copies of Fixplor's `packages/explorer-kit/src/` (as Disnans has them too),
- * so that a drag looks the same in these apps. They are not edited here: take them again from Fixplor and put
+ * `dragAnim.ts` and `drag.css` are copies of Fixplor's `packages/explorer-kit/src/`, so that a drag looks the
+ * same in the two apps. They are not edited here: take them again from Fixplor and put
  * their hashes in `drag-mirror.sha256`. The one thing added is the mark that keeps the check of words off a
  * line of Fixplor's comments; the hashes are of the files without it.
  */

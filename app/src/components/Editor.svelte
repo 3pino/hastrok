@@ -42,9 +42,9 @@
   }: {
     id: string;
     initial: Stroke[];
-    /** Ask to go back to the list, which ends in `close()`. */
+    /** Asks to leave the memo; `close()` is to be called then. */
     onback: () => void;
-    /** `error` is shown in the list. */
+    /** `error` is '' when the file is written, else what to tell the user. */
     onclosed: (error: string) => void;
     /** The memo is not left after all. */
     onstay: () => void;
@@ -55,7 +55,6 @@
   const SHOWN_MS = 600;
   /** How much of the top of the paper the toolbar lies over. */
   const TOOLBAR = 52;
-  /** One press of "＋"; "－" goes back by as much. */
   const ZOOM_STEP = 1.25;
   const SAVE_FAILED = '保存できませんでした';
 
@@ -69,7 +68,6 @@
   let menu = $state.raw<Menu | null>(null);
   /** Where the colours are edited: where the popup was. */
   let palette = $state.raw<Point | null>(null);
-  /** What changes how the paper is shown, under the zoom in the toolbar. */
   let viewMenu = $state.raw<Point | null>(null);
   const looks = loadPaper();
   let groundId = $state<PaperId>(looks.id);
@@ -77,14 +75,13 @@
   /** The paper in use: its colour, and whether lines are turned light on it. */
   const ground = $derived(paperOf(groundId));
   $effect(() => setBars(ground.dark));
-  /** The zoom, as shown in the toolbar. */
   let percent = $state(100);
   /** The pen or the eraser just taken up on the paper, shown there: a quick tap hardly shows the popup. */
   let taken = $state.raw<{ at: Point; tool: 'pen' | 'eraser'; count: number } | null>(null);
   let takenTimer = 0;
   let paper = $state.raw({ width: 0, height: 0 });
   const arm = $derived(rightArm(colors.length, paper.width));
-  /** Where the middle of the popup is shown. */
+  /** Where the middle of the popup is shown: on the paper, where the pen touched, as picks are counted from there. */
   const placeOf = (m: Menu) => (m.onPaper ? m.from : inSight(m.from, paper, arm));
   let penSeen = $state(penUsed);
   const needsMove = $derived(navigator.maxTouchPoints === 0 && penSeen);
@@ -138,12 +135,10 @@
   let beforeTouch: View | null = null;
   /** A pen is on the screen or hovering over it; touches are then the hand holding it. */
   let penNear = false;
-  /** When the pen last left the screen, on the clock of the events. */
+  /** When the pen last went out of the screen's reach, on the clock of the events. */
   let penGone = 0;
-  /** Where the pen was last seen off the screen. */
+  /** Where the pen was last seen. */
   let penAt: Point = { x: 0, y: 0 };
-
-  // ---- drawing ----
 
   const context = (canvas: HTMLCanvasElement) => canvas.getContext('2d')!;
 
@@ -160,7 +155,6 @@
     else clear(context(squares));
   }
 
-  /** Show the paper for the view as it is now. */
   function compose() {
     drawSquares();
     picture.compose(context(base), camera());
@@ -216,8 +210,6 @@
     }
     schedule();
   }
-
-  // ---- changes, undo and saving ----
 
   function apply(change: Change) {
     strokes = applyChange(strokes, change);
@@ -289,7 +281,6 @@
     }
   }
 
-  /** The core refused a change. */
   let refused = false;
 
   /** One after another, in the order of the changes. One that fails stays and goes with the next. */
@@ -424,21 +415,17 @@
     onclosed(path ? '' : SAVE_FAILED);
   }
 
-  // ---- update ----
-
-  /** For an update: every line is taken, or else the app must not quit. */
+  /** Hands every line to the core; throws when it cannot, as the app must not quit then. */
   export async function hold() {
     await saved(memos.flush);
     if (unsent.length > 0) throw new Error('lines not saved');
   }
 
-  /** The lines not taken yet, to go with an update. Changes nothing, as the app may be in the background. */
+  /** The lines the core has not taken, as text. Waits for and changes nothing: the app may be in the background. */
   export function unsaved() {
     const changes = held ? [...unsent, held.change] : unsent;
     return changes.length > 0 ? { id, changes: changes.map(encodeChange) } : null;
   }
-
-  // ---- input ----
 
   const position = (e: MouseEvent): Point => ({ x: e.clientX - rect.left, y: e.clientY - rect.top });
 
@@ -447,7 +434,6 @@
     stroke.points.push(round.position(at.x), round.position(at.y), round.pressure(e.pressure), round.time(e.timeStamp - start));
   }
 
-  /** Remove the lines the eraser touched at any of the points. Returns them. */
   function erase(at: Point[]): Placed[] {
     const radius = ERASER_RADIUS / view.scale;
     const world = at.map((p) => toWorld(view, p));
@@ -553,7 +539,6 @@
     }
   }
 
-  /** The pen or the mouse is done: keep what it did. */
   function finish(done: Drag, until = 0): Change | null {
     let change: Change | null = null;
     if (done.kind === 'draw') {
@@ -623,8 +608,6 @@
     penNear = false;
   }
 
-  // ---- the popup ----
-
   function openMenu(from: Point, onPaper: boolean) {
     // A pen on the paper is on the middle until it moves
     menu = { from, onPaper, hovered: onPaper ? { kind: 'tool' } : null };
@@ -632,7 +615,6 @@
     ended = null;
   }
 
-  /** Close the popup, the palette and what the zoom opened. */
   function closeMenus() {
     // A colour may be in the middle of being edited
     if (palette) keep();
@@ -772,7 +754,7 @@
     }
   }
 
-  /** The pen's button was pressed without a touch (Android): each press changes the pen and the eraser places. */
+  /** The pen's button was pressed without a touch (Android): each press swaps the pen and the eraser. */
   function penPressed(presses: number) {
     console.info(`[pen] button pressed: ${presses}`);
     // Never over what is being written
@@ -782,8 +764,6 @@
     // Shown where the pen is, while it is near. The round button shows it in any case
     if (penNear && tool !== 'move') showTaken(penAt, tool);
   }
-
-  // ---- how the paper is shown ----
 
   /** Change the view, except while the pen is on the paper: what it does there goes by the view. */
   function look(next: View) {
@@ -838,7 +818,7 @@
     onback();
   }
 
-  /** How often back can be used here. */
+  /** How many times `back` can be used here. */
   export const depth = () => (menu || palette || viewMenu ? 1 : 0);
   export const back = () => closeMenus();
 
@@ -1033,7 +1013,6 @@
     background: var(--paper);
   }
 
-  /* The paper with the buttons and the popup on it */
   .sheet {
     position: relative;
     flex: 1;
@@ -1144,7 +1123,6 @@
     }
   }
 
-  /* Where the pen touched, for a moment */
   .taken {
     position: absolute;
     display: grid;
