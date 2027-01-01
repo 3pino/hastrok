@@ -122,6 +122,13 @@ export function onPenButton(used: (age: number) => void): () => void {
   return () => window.removeEventListener('hastrok-pen-button', listener);
 }
 
+/** The pen's button was pressed without a touch, once or more in a row (Android). */
+export function onPenPress(pressed: (presses: number) => void): () => void {
+  const listener = (e: Event) => pressed((e as CustomEvent<number>).detail);
+  window.addEventListener('hastrok-pen-press', listener);
+  return () => window.removeEventListener('hastrok-pen-press', listener);
+}
+
 /** The pen has left the screen, `age` ms ago (Android, where the page's own events do not tell). */
 export function onPenAway(left: (age: number) => void): () => void {
   const listener = (e: Event) => left((e as CustomEvent<number>).detail);

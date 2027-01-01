@@ -31,7 +31,7 @@
   import { inSight, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, nextColor, savePen } from '../lib/penState';
-  import { isAndroid, memos, onMemoEvents, onPenAway, onPenButton, setBars, watch } from '../lib/native';
+  import { isAndroid, memos, onMemoEvents, onPenAway, onPenButton, onPenPress, setBars, watch } from '../lib/native';
 
   let {
     id,
@@ -133,8 +133,6 @@
   };
   /** The touch on the paper now, and the one before it. */
   let contact: Touch | null = null;
-  /** For the diagnostic log: the pen's touches are noted until then, a while after a signal of its button. */
-  let notedUntil = 0;
   let ended: Touch | null = null;
   const touches = new Map<number, Point>();
   let beforeTouch: View | null = null;
@@ -142,6 +140,8 @@
   let penNear = false;
   /** When the pen last left the screen, on the clock of the events. */
   let penGone = 0;
+  /** Where the pen was last seen off the screen. */
+  let penAt: Point = { x: 0, y: 0 };
 
   // ---- drawing ----
 
@@ -463,14 +463,8 @@
     penUsed = penSeen = true;
   }
 
-  /** Whether the signal comes again for the next touches is the device's doing: the log shows what reached the page. */
-  function note(e: PointerEvent, what: string) {
-    if (e.pointerType === 'pen' && e.timeStamp < notedUntil) console.info(`[pen] ${what} at ${Math.round(e.timeStamp)}`);
-  }
-
   function down(e: PointerEvent) {
     if (closing) return;
-    note(e, `down (buttons ${e.buttons}, ${tool}${drag ? ', busy' : ''}${menu || palette ? ', popup' : ''})`);
     rect = area.getBoundingClientRect();
     const at = position(e);
     const finger = e.pointerType === 'touch';
@@ -478,7 +472,6 @@
     if (e.pointerType === 'pen') seePen();
     // While the pen is near, a finger may be of the hand that holds it: alone it changes nothing, two move the page
     const resting = finger && penNear;
-    if (resting) console.info('[touch] a finger while the pen is near');
     // Never over what is being written
     if (!resting) taken = null;
     if (menu || palette || viewMenu) {
@@ -576,7 +569,6 @@
   }
 
   function up(e: PointerEvent) {
-    note(e, 'up');
     if (touches.delete(e.pointerId)) return;
     if (!drag || drag.pointer !== e.pointerId) return;
     const done = drag;
@@ -596,7 +588,6 @@
   }
 
   function cancel(e: PointerEvent) {
-    note(e, 'cancel');
     if (touches.delete(e.pointerId)) {
       // Taken away (the system saw a palm): put the page back
       if (beforeTouch) view = beforeTouch;
@@ -615,7 +606,10 @@
 
   function near(e: PointerEvent) {
     // A movement of the hovering pen may be handed over after the news that it has gone
-    if (e.pointerType === 'pen' && e.timeStamp > penGone) seePen();
+    if (e.pointerType === 'pen' && e.timeStamp > penGone) {
+      seePen();
+      penAt = position(e);
+    }
   }
 
   function leave(e: PointerEvent) {
@@ -760,7 +754,6 @@
     const which = signalled(performance.now() - age, touching, before);
     // For the diagnostic log: whether the signal arrived, and which touch it was taken to be about
     console.info(`[pen] button signal, ${Math.round(age)} ms old: ${which ?? 'no touch'}`);
-    notedUntil = performance.now() + 10_000;
     if (which === 'now') {
       const pointer = drag!.pointer;
       abandon(drag!, touching!);
@@ -777,6 +770,17 @@
         lift(before!.at);
       }
     }
+  }
+
+  /** The pen's button was pressed without a touch (Android): each press changes the pen and the eraser places. */
+  function penPressed(presses: number) {
+    console.info(`[pen] button pressed: ${presses}`);
+    // Never over what is being written
+    if (drag || closing) return;
+    closeMenus();
+    if (presses % 2) tool = tool === 'eraser' ? 'pen' : 'eraser';
+    // Shown where the pen is, while it is near. The round button shows it in any case
+    if (penNear && tool !== 'move') showTaken(penAt, tool);
   }
 
   // ---- how the paper is shown ----
@@ -873,6 +877,7 @@
     const focus = () => void check();
     const offButton = onPenButton(penButton);
     const offAway = onPenAway(penAway);
+    const offPress = onPenPress(penPressed);
     void watchFile();
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', focus);
@@ -894,6 +899,7 @@
       clearTimeout(takenTimer);
       offButton();
       offAway();
+      offPress();
       cancelAnimationFrame(frame);
       observer.disconnect();
       area.removeEventListener('wheel', wheel);
