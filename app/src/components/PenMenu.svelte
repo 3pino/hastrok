@@ -2,7 +2,7 @@
   import Eraser from '@lucide/svelte/icons/eraser';
   import PaletteIcon from '@lucide/svelte/icons/palette';
   import Pen from '@lucide/svelte/icons/pen';
-  import { shown } from '../lib/color';
+  import { onColor, shown } from '../lib/color';
   import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, type Arm, type Choice } from '../lib/penMenu';
 
   let {
@@ -15,6 +15,7 @@
     dark,
     hovered,
     onpick,
+    onpress,
   }: {
     /** The middle of the popup, on the paper. */
     at: { x: number; y: number };
@@ -25,8 +26,12 @@
     erasing: boolean;
     dark: boolean;
     hovered: Choice | null;
+    /** Only for the keyboard: a pointer goes through `onpress`. */
     onpick: (choice: Choice) => void;
+    onpress: (e: PointerEvent) => void;
   } = $props();
+
+  const ink = $derived(shown(color, dark));
 
   const nameOf = (value: string) => PALETTE.find((c) => c.value === value)?.name ?? value;
   /** The palette comes after the colours. */
@@ -41,10 +46,12 @@
     style:top="{y}px"
     aria-label={label}
     aria-pressed={choice.kind === 'size' || choice.kind === 'color' ? current : undefined}
-    onclick={() => onpick(choice)}
+    style:background={choice.kind === 'tool' ? ink : null}
+    style:color={choice.kind === 'tool' ? onColor(ink) : null}
+    onclick={(e) => e.detail === 0 && onpick(choice)}
   >
     {#if choice.kind === 'size'}
-      <span class="dot" style:width="{SIZES[choice.index].dot * 2}px" style:background={shown(color, dark)}></span>
+      <span class="dot" style:width="{SIZES[choice.index].dot * 2}px" style:background={ink}></span>
     {:else if choice.kind === 'color'}
       <span class="dot" style:width="24px" style:background={shown(colors[choice.index], dark)}></span>
     {:else if choice.kind === 'palette'}
@@ -57,7 +64,16 @@
   </button>
 {/snippet}
 
-<div class="pen-menu" style:left="{at.x}px" style:top="{at.y}px">
+<!-- No click after a touch: by then the popup may be gone, and the click would go to what is under it -->
+<div
+  class="pen-menu"
+  role="group"
+  aria-label="ペン"
+  style:left="{at.x}px"
+  style:top="{at.y}px"
+  onpointerdown={onpress}
+  ontouchend={(e) => e.preventDefault()}
+>
   <svg width="1" height="1" aria-hidden="true"><path d={outline(arm)} /></svg>
   {#each SIZES as size, index (size.value)}
     {@render item({ kind: 'size', index }, 0, -(index + 1) * STEP, size.name, !erasing && width === size.value)}
@@ -129,12 +145,12 @@
     border-radius: var(--radius-pill);
   }
 
+  /* Filled with the colour in use, which may be the paper's own */
   .item.tool {
     width: 40px;
     height: 40px;
     margin: -20px 0 0 -20px;
-    background: var(--paper-mark);
-    color: var(--paper-on-mark);
+    box-shadow: 0 0 0 1px var(--paper-line);
   }
 
   .item.tool.hovered {

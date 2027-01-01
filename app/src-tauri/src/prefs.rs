@@ -11,7 +11,7 @@ use tauri_kit::app_paths::jsonc;
 
 use crate::memos::write_file;
 
-const SETTINGS: [&str; 4] = ["background", "grid", "colors", "customColors"];
+const SETTINGS: [&str; 5] = ["background", "grid", "colors", "oklch", "customColors"];
 const IN_USE: [&str; 2] = ["color", "width"];
 
 fn in_use(local: &Path) -> PathBuf {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { hexToLch, lchToHex, shown } from './color';
+import { hexToLch, lchOf, lchToHex, onColor, shown } from './color';
 import { PALETTE } from './penMenu';
 
 describe('colours', () => {
@@ -7,6 +7,31 @@ describe('colours', () => {
     for (const { value } of PALETTE) expect(lchToHex(hexToLch(value))).toBe(value);
     expect(lchToHex({ l: 1, c: 0, h: 0 })).toBe('#ffffff');
     expect(lchToHex({ l: 0, c: 0, h: 0 })).toBe('#000000');
+  });
+
+  test('show the numbers they were made with', () => {
+    const made = { l: 0.55, c: 0.3, h: 250 };
+    expect(lchOf(lchToHex(made), made)).toEqual(made);
+    expect(lchToHex(lchOf('#d93025', made))).toBe('#d93025');
+  });
+
+  test('made before the numbers were kept show round ones that give the same colour', () => {
+    let off = 0;
+    for (const l of [0.35, 0.5, 0.55, 0.65])
+      for (const c of [0.02, 0.05, 0.09])
+        for (const h of [30, 145, 250, 320]) {
+          const hex = lchToHex({ l, c, h });
+          const read = lchOf(hex);
+          expect(lchToHex(read)).toBe(hex);
+          if (read.l !== l || read.c !== c) off++;
+        }
+    expect(off).toBe(0);
+  });
+
+  test('take black or white on them, whichever shows', () => {
+    expect(onColor('#202124')).toBe('#ffffff');
+    expect(onColor('#d93025')).toBe('#ffffff');
+    expect(onColor('#cb9e01')).toBe('#000000');
   });
 
   test('that the screen cannot show keep their lightness and hue', () => {

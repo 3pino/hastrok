@@ -25,10 +25,10 @@
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
   import { clear, contentOf, drawSegments, setView, thumbnail } from '../lib/render';
   import { LinePicture, type Camera } from '../lib/picture';
-  import { shown } from '../lib/color';
+  import { onColor, shown, type Lch } from '../lib/color';
   import { drawGrid } from '../lib/grid';
   import { loadPaper, paperOf, savePaper, type PaperId } from '../lib/paper';
-  import { inSight, pick, rightArm, sameChoice, SIZES, type Choice } from '../lib/penMenu';
+  import { inSight, pick, rightArm, sameChoice, SIZES, under, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, nextColor, savePen } from '../lib/penState';
   import { isAndroid, memos, onMemoEvents, onPenAway, onPenButton, onPenPress, setBars, watch } from '../lib/native';
@@ -62,6 +62,7 @@
   let colors = $state.raw(kept.colors);
   let color = $state(kept.color);
   let width = $state(kept.width);
+  let oklch = $state.raw(kept.oklch);
   type Menu = { from: Point; onPaper: boolean; hovered: Choice | null };
   let menu = $state.raw<Menu | null>(null);
   let palette = $state.raw<Point | null>(null);
@@ -71,6 +72,7 @@
   let grid = $state(looks.grid);
   const ground = $derived(paperOf(groundId));
   $effect(() => setBars(ground.dark));
+  const ink = $derived(shown(color, ground.dark));
   let percent = $state(100);
   /** A quick tap hardly shows the popup, so what it took is shown. */
   let taken = $state.raw<{ at: Point; tool: 'pen' | 'eraser'; count: number } | null>(null);
@@ -616,7 +618,7 @@
     if (menu?.hovered) choose(menu.hovered);
   }
 
-  const keep = () => savePen({ colors, color, width });
+  const keep = () => savePen({ colors, color, width, oklch });
 
   function showTaken(at: Point, taking: 'pen' | 'eraser') {
     clearTimeout(takenTimer);
@@ -651,8 +653,9 @@
   }
 
   /** Not saved here, but once the editing is done (`keep`). */
-  function editColor(index: number, value: string) {
+  function editColor(index: number, value: string, made: Lch) {
     colors = colors.map((each, i) => (i === index ? value : each));
+    oklch = { ...oklch, [value]: made };
     color = value;
     tool = 'pen';
   }
@@ -665,14 +668,51 @@
     if (colors.length > 1) colors = colors.filter((_, i) => i !== index);
   }
 
-  function toggleMenu(e: MouseEvent) {
-    if (menu || palette) {
-      closeMenus();
-      return;
-    }
+  function openFrom(target: EventTarget | null) {
     rect = area.getBoundingClientRect();
-    const button = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const button = (target as HTMLElement).getBoundingClientRect();
     openMenu({ x: button.x + button.width / 2 - rect.left, y: button.y + button.height / 2 - rect.top }, false);
+  }
+
+  // A pointer pressed on the round button or on the popup takes what it is let go on. Not by the click: none comes
+  // after a slide, nor at times with the first tap after one
+  let sliding: number | null = null;
+
+  function choiceAt(e: PointerEvent): Choice | null {
+    if (!menu) return null;
+    rect = area.getBoundingClientRect();
+    const at = position(e);
+    const middle = placeOf(menu);
+    return under(at.x - middle.x, at.y - middle.y, arm);
+  }
+
+  function pressMenu(e: PointerEvent) {
+    sliding = e.pointerId;
+    slideMenu(e);
+  }
+
+  function toggleMenu(target: EventTarget | null) {
+    if (menu || palette) closeMenus();
+    else openFrom(target);
+  }
+
+  function pressButton(e: PointerEvent) {
+    if (e.button !== 0) return;
+    toggleMenu(e.currentTarget);
+    sliding = menu ? e.pointerId : null;
+  }
+
+  function slideMenu(e: PointerEvent) {
+    if (sliding !== e.pointerId || !menu) return;
+    const hovered = choiceAt(e);
+    if (!sameChoice(hovered, menu.hovered)) menu = { ...menu, hovered };
+  }
+
+  function releaseMenu(e: PointerEvent) {
+    if (sliding !== e.pointerId) return;
+    const chosen = choiceAt(e);
+    sliding = null;
+    if (chosen) choose(chosen);
   }
 
   function abandon(done: Drag, touched: Touch) {
@@ -871,7 +911,12 @@
 <div class="screen writing" data-paper={ground.id} style:--paper={ground.color}>
   <div
     class="sheet"
-    onpointermove={near}
+    onpointermove={(e) => {
+      near(e);
+      slideMenu(e);
+    }}
+    onpointerup={releaseMenu}
+    onpointercancel={() => (sliding = null)}
     onpointerleave={leave}
     oncontextmenu={(e) => e.preventDefault()}
     role="presentation"
@@ -925,7 +970,7 @@
           redo();
         }}
       />
-      <IconButton label={tool === 'eraser' ? '消しゴム' : 'ペン'} class="now" onclick={toggleMenu}> <!-- check-typos:ignore (the eraser) -->
+      <IconButton label={tool === 'eraser' ? '消しゴム' : 'ペン'} class="now" onpointerdown={pressButton} ontouchend={(e: TouchEvent) => e.preventDefault()} onclick={(e: MouseEvent) => e.detail === 0 && toggleMenu(e.currentTarget)}> <!-- check-typos:ignore (the eraser) -->
         {#if tool === 'eraser'}
           <Eraser size={20} />
         {:else}
@@ -944,6 +989,7 @@
         dark={ground.dark}
         hovered={menu.hovered}
         onpick={choose}
+        onpress={pressMenu}
       />
     {/if}
     {#if palette}
@@ -954,6 +1000,7 @@
         {color}
         dark={ground.dark}
         onselect={selectColor}
+        kept={oklch}
         onedit={editColor}
         onedited={keep}
         onadd={addColor}
@@ -974,7 +1021,7 @@
     {/if}
     {#if taken}
       {#key taken.count}
-        <div class="taken" style:left="{taken.at.x}px" style:top="{taken.at.y}px" role="status" aria-label={taken.tool === 'eraser' ? '消しゴム' : 'ペン'}> <!-- check-typos:ignore (the eraser) -->
+        <div class="taken" style:left="{taken.at.x}px" style:top="{taken.at.y}px" style:background={ink} style:color={onColor(ink)} role="status" aria-label={taken.tool === 'eraser' ? '消しゴム' : 'ペン'}> <!-- check-typos:ignore (the eraser) -->
           {#if taken.tool === 'eraser'}<Eraser size={28} />{:else}<Pen size={28} />{/if}
         </div>
       {/key}
@@ -1106,8 +1153,7 @@
     height: 56px;
     margin: -28px 0 0 -28px;
     border-radius: var(--radius-pill);
-    background: var(--paper-mark);
-    color: var(--paper-on-mark);
+    box-shadow: 0 0 0 1px var(--paper-line);
     pointer-events: none;
     animation: taken 0.6s forwards;
   }

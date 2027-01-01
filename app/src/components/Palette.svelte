@@ -1,15 +1,17 @@
 <script lang="ts">
   import CirclePlus from '@lucide/svelte/icons/circle-plus';
   import Trash from '@lucide/svelte/icons/trash';
-  import { hexToLch, lchToHex, shown, type Lch } from '../lib/color';
+  import { lchOf, lchToHex, shown, type Lch } from '../lib/color';
   import { paperOf } from '../lib/paper';
   import { PALETTE } from '../lib/penMenu';
+  import type { Made } from '../lib/penState';
 
   let {
     at,
     paper,
     colors,
     color,
+    kept,
     dark,
     onselect,
     onedit,
@@ -21,9 +23,10 @@
     paper: { width: number; height: number };
     colors: string[];
     color: string;
+    kept: Made;
     dark: boolean;
     onselect: (index: number) => void;
-    onedit: (index: number, value: string) => void;
+    onedit: (index: number, value: string, made: Lch) => void;
     onedited: () => void;
     /** The new colour goes at the end: it is selected there. */
     onadd: () => void;
@@ -34,7 +37,7 @@
   let selected = $state(Math.max(0, colors.indexOf(color)));
   /** Kept as LCH while edited: `#rrggbb` cannot hold all of it. */
   // svelte-ignore state_referenced_locally
-  let made = $state<Lch>(hexToLch(colors[selected]));
+  let made = $state<Lch>(lchOf(colors[selected], kept[colors[selected]]));
 
   const PARTS = [
     { key: 'l', label: 'L', max: 1, step: 0.01, typed: 0.01, digits: 3 },
@@ -46,12 +49,12 @@
     const value = parseFloat(input.value);
     if (!Number.isFinite(value)) return;
     made[key] = Math.min(max, Math.max(0, value));
-    onedit(selected, lchToHex(made));
+    onedit(selected, lchToHex(made), { ...made });
   }
 
   function select(index: number) {
     selected = index;
-    made = hexToLch(colors[index]);
+    made = lchOf(colors[index], kept[colors[index]]);
     onselect(index);
   }
 
@@ -184,6 +187,7 @@
     min-width: 0;
     height: 24px;
     margin: 0;
+    accent-color: var(--paper-mark);
     touch-action: none;
   }
 

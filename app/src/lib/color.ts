@@ -56,6 +56,24 @@ export function hexToLch(hex: string): Lch {
   return { l, c: Math.hypot(a, bb), h: (Math.atan2(bb, a) * 180) / Math.PI + (bb < 0 ? 360 : 0) };
 }
 
+/** `#rrggbb` cannot hold all three numbers, and read back they are a little off: the ones it was made with win. */
+export function lchOf(hex: string, made?: Lch): Lch {
+  const gives = (color: Lch) => lchToHex(color) === hex.toLowerCase();
+  if (made && gives(made)) return made;
+  const exact = hexToLch(hex);
+  // Made before they were kept: the round numbers of the steps that give the very same colour, when there are any.
+  // A dull colour's hue is read back the furthest off
+  const c = Math.round(exact.c * 200) / 200;
+  const l = Math.round(exact.l * 100) / 100;
+  for (const off of [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5]) {
+    const round = { l, c, h: (Math.round(exact.h) + off + 360) % 360 };
+    if (gives(round)) return round;
+  }
+  return exact;
+}
+
+export const onColor = (hex: string) => (hexToLch(hex).l > 0.65 ? '#000000' : '#ffffff');
+
 /** The yellow and the orange of before v0.0.2, too light to tell apart once turned over: shown as the new ones. */
 const RENEWED: Record<string, string> = { '#fdd835': '#cb9e01', '#f29900': '#e07400' };
 

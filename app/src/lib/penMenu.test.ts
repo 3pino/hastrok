@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { armPlace, inSight, outline, pick, rightArm, STEP } from './penMenu';
+import { armPlace, inSight, outline, pick, rightArm, STEP, under } from './penMenu';
 
 // Three colours and the palette, on a tablet and on a narrow phone
 const wide = rightArm(3, 692);
@@ -14,6 +14,18 @@ describe('the right arm', () => {
   test('takes as many rows as it needs on a narrow paper', () => {
     expect(narrow).toEqual({ items: 13, columns: 6, rows: 3 });
     expect(armPlace(12, narrow)).toEqual({ x: STEP, y: 2 * STEP });
+  });
+});
+
+describe('the thing at a point', () => {
+  test('is the one there, and none between the arms', () => {
+    expect(under(0, 0, wide)).toEqual({ kind: 'tool' });
+    expect(under(5, -3 * STEP, wide)).toEqual({ kind: 'size', index: 2 });
+    expect(under(2 * STEP, 10, wide)).toEqual({ kind: 'color', index: 1 });
+    expect(under(4 * STEP, 0, wide)).toEqual({ kind: 'palette' });
+    expect(under(STEP, -STEP, wide)).toBeNull();
+    expect(under(-STEP, 0, wide)).toBeNull();
+    expect(under(STEP, STEP, narrow)).toEqual({ kind: 'color', index: 6 });
   });
 });
 
