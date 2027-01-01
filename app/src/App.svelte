@@ -150,6 +150,23 @@
 
   startAppShell({ nav: { depth, back }, depthKey: 'hastrokDepth', backNav: 'always' });
 
+  // The developer CLI; the bridge does nothing except in the desktop app
+  onMount(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    void import('@3pino/app-kit-web/dev')
+      .then(({ startDevCliBridge }) => startDevCliBridge())
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      stop?.();
+    };
+  });
+
   onMount(() => {
     const off = onShortcut(() => void shortcut());
     void (async () => {
