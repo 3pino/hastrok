@@ -60,6 +60,18 @@ class MainActivity : TauriActivity() {
     return true
   }
 
+  // The page sets fingers aside while the pen is near, and must hear that it has gone: the web view drops the end of
+  // a pen's hovering (crbug.com/715114). The same end also comes just before each touch of the pen
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+    val tool = event.getToolType(0)
+    val pen = tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
+    if (pen && event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
+      val age = SystemClock.uptimeMillis() - event.eventTime
+      page?.evaluateJavascript("window.dispatchEvent(new CustomEvent('hastrok-pen-away', { detail: $age }))", null)
+    }
+    return super.dispatchGenericMotionEvent(event)
+  }
+
   /** What a long press on the app's icon offers. */
   private fun publishShortcuts() {
     val shortcuts = listOf("new" to "新しい白紙", "previous" to "前回のメモ").mapIndexed { rank, (action, label) ->

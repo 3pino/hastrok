@@ -122,6 +122,13 @@ export function onPenButton(used: (age: number) => void): () => void {
   return () => window.removeEventListener('hastrok-pen-button', listener);
 }
 
+/** The pen has left the screen, `age` ms ago (Android, where the page's own events do not tell). */
+export function onPenAway(left: (age: number) => void): () => void {
+  const listener = (e: Event) => left((e as CustomEvent<number>).detail);
+  window.addEventListener('hastrok-pen-away', listener);
+  return () => window.removeEventListener('hastrok-pen-away', listener);
+}
+
 /** What is kept of the pen and the paper, by name (`prefs.ts`). */
 export const prefs = {
   get: () => invoke<Record<string, unknown>>('prefs_get'),
