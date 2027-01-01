@@ -133,6 +133,8 @@
   };
   /** The touch on the paper now, and the one before it. */
   let contact: Touch | null = null;
+  /** For the diagnostic log: the pen's touches are noted until then, a while after a signal of its button. */
+  let notedUntil = 0;
   let ended: Touch | null = null;
   const touches = new Map<number, Point>();
   let beforeTouch: View | null = null;
@@ -461,16 +463,26 @@
     penUsed = penSeen = true;
   }
 
+  /** Whether the signal comes again for the next touches is the device's doing: the log shows what reached the page. */
+  function note(e: PointerEvent, what: string) {
+    if (e.pointerType === 'pen' && e.timeStamp < notedUntil) console.info(`[pen] ${what} at ${Math.round(e.timeStamp)}`);
+  }
+
   function down(e: PointerEvent) {
     if (closing) return;
+    note(e, `down (buttons ${e.buttons}, ${tool}${drag ? ', busy' : ''}${menu || palette ? ', popup' : ''})`);
     rect = area.getBoundingClientRect();
     const at = position(e);
     const finger = e.pointerType === 'touch';
-    if (finger && (penNear || drag)) return;
+    if (finger && drag) return;
     if (e.pointerType === 'pen') seePen();
+    // While the pen is near, a finger may be of the hand that holds it: alone it changes nothing, two move the page
+    const resting = finger && penNear;
+    if (resting) console.info('[touch] a finger while the pen is near');
     // Never over what is being written
-    taken = null;
+    if (!resting) taken = null;
     if (menu || palette || viewMenu) {
+      if (resting) return;
       // A press outside the popup only closes it: it draws nothing
       closeMenus();
       ended = null;
@@ -516,10 +528,10 @@
     const touch = touches.get(e.pointerId);
     if (touch) {
       const at = position(e);
-      const other = [...touches].find(([pointer]) => pointer !== e.pointerId)?.[1];
-      view = other
-        ? pinch(view, [touch, other], [at, other])
-        : { ...view, x: view.x + at.x - touch.x, y: view.y + at.y - touch.y };
+      // The latest other one: an earlier one may be the resting hand
+      const other = [...touches].filter(([pointer]) => pointer !== e.pointerId).at(-1)?.[1];
+      if (other) view = pinch(view, [touch, other], [at, other]);
+      else if (!penNear) view = { ...view, x: view.x + at.x - touch.x, y: view.y + at.y - touch.y };
       touches.set(e.pointerId, at);
       schedule();
       return;
@@ -564,6 +576,7 @@
   }
 
   function up(e: PointerEvent) {
+    note(e, 'up');
     if (touches.delete(e.pointerId)) return;
     if (!drag || drag.pointer !== e.pointerId) return;
     const done = drag;
@@ -583,6 +596,7 @@
   }
 
   function cancel(e: PointerEvent) {
+    note(e, 'cancel');
     if (touches.delete(e.pointerId)) {
       // Taken away (the system saw a palm): put the page back
       if (beforeTouch) view = beforeTouch;
@@ -746,6 +760,7 @@
     const which = signalled(performance.now() - age, touching, before);
     // For the diagnostic log: whether the signal arrived, and which touch it was taken to be about
     console.info(`[pen] button signal, ${Math.round(age)} ms old: ${which ?? 'no touch'}`);
+    notedUntil = performance.now() + 10_000;
     if (which === 'now') {
       const pointer = drag!.pointer;
       abandon(drag!, touching!);

@@ -81,8 +81,9 @@ v0.0.2-beta.3 までは、新しいメモの保存先を Vault の `.hastrok/set
 
 ## 手のひら
 
-- ペンが画面の近くにある間は、指の操作を受け付けません。離れたことは `pointerleave` で知ります。
-- Android の WebView は、ペンのホバーの終わりをページに渡しません（[crbug 715114](https://crbug.com/715114)）。`MainActivity.kt` が `ACTION_HOVER_EXIT` を画面に渡します。この通知が無いと、一度ペンを使った後は、指で移動も拡大もできなくなります。
+- ペン先が画面に触れている間は、指の操作を受け付けません。ペンが触れた時に指が触れていれば、指で動かした分は戻します。
+- ペンが画面の近くにある間は、指 1 本では何も動きません。ペンを持つ手のひらが触れるためです。指 2 本の移動と拡大は受け付けます。
+- ペンが離れたことは `pointerleave` で知ります。Android の WebView は、ペンのホバーの終わりをページに渡しません（[crbug 715114](https://crbug.com/715114)）。`MainActivity.kt` が `ACTION_HOVER_EXIT` を画面に渡します。
 
 ## 背景と色（`paper.ts`・`color.ts`）
 

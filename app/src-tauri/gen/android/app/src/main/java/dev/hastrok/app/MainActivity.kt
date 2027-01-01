@@ -52,6 +52,10 @@ class MainActivity : TauriActivity() {
 
   // The system keeps this key's DOWN, so only the UP comes, about 0.1 s after the touch. The page hears how long ago it was
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    // For the diagnostic log: which keys of the pen's button (600 to 605) the system sends, and when
+    if (event.keyCode in 600..605) {
+      page?.evaluateJavascript("console.info('[pen] key ${event.keyCode}, action ${event.action} at ${event.eventTime}')", null)
+    }
     if (event.keyCode != PEN_PRESS_CLICK) return super.dispatchKeyEvent(event)
     if (event.action == KeyEvent.ACTION_UP) {
       val age = SystemClock.uptimeMillis() - event.eventTime
