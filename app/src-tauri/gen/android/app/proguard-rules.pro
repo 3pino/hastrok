@@ -2,5 +2,8 @@
 -keepattributes SourceFile,LineNumberTable
 -dontobfuscate
 
-# WorkManager, which ML Kit brings in, makes its database by reflection: without this the app stops as it starts
+# ML Kit and the WorkManager it brings in make some of their classes by reflection, which R8 does not see
+# Without this the app stops as it starts
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
+# Without this handwriting is not read
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
