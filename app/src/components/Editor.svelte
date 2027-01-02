@@ -24,6 +24,7 @@
   import ViewMenu from './ViewMenu.svelte';
   import {
     applyChange,
+    bounds,
     hits,
     invert,
     isText,
@@ -953,8 +954,27 @@
     else {
       tool = 'text';
       // A box at once, so that there is a place to type in
-      newText({ x: 40, y: paper.height * 0.68 }, false);
+      newText(freeSpot(), false);
     }
+  }
+
+  /** The middle of the left end of that box: low on the screen, or the nearest line there that is clear of texts. */
+  function freeSpot(): Point {
+    const x = 40;
+    const height = fontSize * LINE_HEIGHT;
+    const start = paper.height * 0.68;
+    const taken = items
+      .filter(isText)
+      .map(bounds)
+      .filter((b) => b.maxX * view.scale + view.x > x && b.minX * view.scale + view.x < paper.width)
+      .map((b) => ({ top: b.minY * view.scale + view.y - 12, bottom: b.maxY * view.scale + view.y + 12 }));
+    const free = (y: number) =>
+      y > TOOLBAR + height && y < paper.height - height && !taken.some((t) => y + height / 2 > t.top && y - height / 2 < t.bottom);
+    for (let away = 0; away < paper.height; away += height) {
+      if (free(start + away)) return { x, y: start + away };
+      if (free(start - away)) return { x, y: start - away };
+    }
+    return { x, y: start };
   }
 
   function showTaken(at: Point, taking: 'pen' | 'eraser') {
