@@ -170,8 +170,6 @@
   /** The id of the text that the picture leaves out, being typed or carried. */
   let hidden: string | null = null;
 
-  /** Handwriting is turned into letters on the device. */
-  const recognizes = isAndroid;
   /** Strokes written in `text` that are to become letters. Kept after that, so that undo brings them back as such. */
   const pending = new Set<string>();
   /** Those being read now. */
@@ -270,7 +268,6 @@
   }
 
   function hint() {
-    if (!recognizes) return 'タップして入力';
     return inked.area || drag?.kind === 'draw' ? '' : 'ペンで書くか、タップして入力';
   }
 
@@ -836,16 +833,12 @@
         tapText(done.from, inside, null, mouse);
         return;
       }
-      if (recognizes) {
-        pending.add(done.stroke.id);
-        // Downloaded while the writing goes on
-        if (!modelThere) {
-          void recognizer.prepare().then(
-            () => (modelThere = true),
-            (error) => console.warn(`[ink] no model: ${error}`),
-          );
-        }
-      }
+      pending.add(done.stroke.id);
+      // Downloaded, or loaded, while the writing goes on
+      void recognizer.prepare().then(
+        () => (modelThere = true),
+        (error) => console.warn(`[ink] no model: ${error}`),
+      );
     }
     const redoable = future;
     const change = finish(done, isAndroid && touched ? touched.downAt + LATEST : 0);
@@ -1499,12 +1492,10 @@
     // Fires once right away, which sizes the canvases and draws the memo
     const observer = new ResizeObserver(resize);
     observer.observe(area);
-    if (recognizes) {
-      void recognizer.ready().then(
-        (ready) => (modelThere ||= ready),
-        (error) => console.warn(`[ink] no model: ${error}`),
-      );
-    }
+    void recognizer.ready().then(
+      (ready) => (modelThere ||= ready),
+      (error) => console.warn(`[ink] no model: ${error}`),
+    );
     rect = area.getBoundingClientRect();
     area.addEventListener('wheel', wheel, { passive: false });
     const visibility = () => {

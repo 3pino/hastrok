@@ -1,6 +1,7 @@
 //! The other side is `DevicePlugin.kt`.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::{
     plugin::{Builder, PluginHandle, TauriPlugin},
     AppHandle, Manager, Runtime, Wry,
@@ -94,7 +95,7 @@ pub fn ink_ready(app: &AppHandle) -> Result<bool, String> {
 }
 
 /// Download that model when it is not there. Waits for the download.
-pub fn ink_prepare(app: &AppHandle) -> Result<(), String> {
+pub async fn ink_prepare(app: &AppHandle) -> Result<(), String> {
     app.state::<Device<Wry>>()
         .0
         .run_mobile_plugin::<()>("inkPrepare", ())
@@ -102,7 +103,8 @@ pub fn ink_prepare(app: &AppHandle) -> Result<(), String> {
 }
 
 /// The letters of each line of writing; `lines` is the JSON `DevicePlugin.kt` describes.
-pub fn ink_read(app: &AppHandle, lines: String, before: String) -> Result<Vec<String>, String> {
+pub fn ink_read(app: &AppHandle, lines: Value, before: String) -> Result<Vec<String>, String> {
+    let lines = lines.to_string();
     app.state::<Device<Wry>>()
         .0
         .run_mobile_plugin::<Read>("inkRead", Writing { lines, before })
