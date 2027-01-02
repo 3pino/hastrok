@@ -93,7 +93,9 @@ pub async fn ink_prepare(app: &AppHandle) -> Result<(), String> {
 }
 
 async fn download(file: &File, folder: &Path) -> Result<(), String> {
-    // As the app's update does it; an error only says that there is one already
+    // As the app's update does it; an error only says that there is one already. rustls advises the other provider,
+    // which would add a second one to the build
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let bytes = reqwest::get(format!("{SOURCE}/{}", file.path))
         .await
@@ -158,10 +160,7 @@ impl Reader {
         let top = (high + low - line.height) / 2.0;
         let mut text = String::new();
         for part in parts(strokes, line.height * LONGEST) {
-            append(
-                &mut text,
-                &self.picture(&draw(&part, top, line.height))?,
-            );
+            append(&mut text, &self.picture(&draw(&part, top, line.height))?);
         }
         Ok(tidy(text))
     }
@@ -169,7 +168,11 @@ impl Reader {
     /// `ink` is `HEIGHT` rows of `WIDTH`, from 0 for paper to 1.
     fn picture(&self, ink: &[f32]) -> Result<String, String> {
         // Black on white in -1 to 1, the same in the three colours
-        let data: Vec<f32> = ink.iter().map(|ink| 1.0 - 2.0 * ink).collect::<Vec<_>>().repeat(3);
+        let data: Vec<f32> = ink
+            .iter()
+            .map(|ink| 1.0 - 2.0 * ink)
+            .collect::<Vec<_>>()
+            .repeat(3);
         let input = Tensor::from_shape(&[1, 3, HEIGHT, WIDTH], &data).map_err(said)?;
         let output = self.model.run(tvec!(input.into())).map_err(said)?;
         let scores = output[0].to_plain_array_view::<f32>().map_err(said)?;
@@ -264,7 +267,8 @@ fn draw(strokes: &[Stroke], top: f64, height: f64) -> Vec<f32> {
         for i in 0..last {
             let (ax, ay) = stroke[i];
             let (bx, by) = stroke[(i + 1).min(stroke.len() - 1)];
-            let from = |least: f64, start: f64, step: f64| ((least - radius - start) / step) as usize;
+            let from =
+                |least: f64, start: f64, step: f64| ((least - radius - start) / step) as usize;
             let to = |most: f64, start: f64, step: f64, end: usize| {
                 (((most + radius - start) / step) as usize + 2).min(end)
             };

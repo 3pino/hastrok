@@ -17,7 +17,14 @@ impl Line {
     pub fn strokes(&self) -> Vec<Stroke> {
         self.strokes
             .iter()
-            .map(|points| points.chunks_exact(3).map(|p| (p[0], p[1])).collect())
+            .map(|points| {
+                points
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|p| (p[0], p[1]))
+                    .collect()
+            })
             .filter(|stroke: &Stroke| !stroke.is_empty())
             .collect()
     }

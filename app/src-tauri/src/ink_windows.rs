@@ -33,9 +33,9 @@ fn said(error: windows::core::Error) -> String {
 }
 
 fn read(lines: &[Line]) -> Result<Vec<String>, String> {
-    let recognizer = japanese().map_err(said)?.ok_or(
-        "Windows has no Japanese handwriting recognizer (Language.Handwriting~~~ja-JP)",
-    )?;
+    let recognizer = japanese()
+        .map_err(said)?
+        .ok_or("Windows has no Japanese handwriting recognizer (Language.Handwriting~~~ja-JP)")?;
     lines
         .iter()
         .map(|line| read_line(&recognizer, line).map_err(said))
