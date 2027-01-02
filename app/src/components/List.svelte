@@ -92,9 +92,9 @@
       if (!alive) return;
       if (memo.thumb) continue;
       try {
-        const strokes = fromObjects(await memos.read(memo.id));
-        if (strokes.length === 0) continue;
-        memo.thumb = thumbnail(strokes);
+        const items = fromObjects(await memos.read(memo.id));
+        if (items.length === 0) continue;
+        memo.thumb = thumbnail(items);
         await memos.saveThumb(memo.id, memo.thumb);
       } catch {
         // Shown without a picture

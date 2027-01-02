@@ -19,8 +19,23 @@
         "id": { "description": "Unique in the file.", "type": "string", "minLength": 1 },
         "type": { "type": "string" }
       },
-      "if": { "properties": { "type": { "const": "stroke" } } },
-      "then": { "$ref": "#/$defs/stroke" }
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "stroke" } } }, "then": { "$ref": "#/$defs/stroke" } },
+        { "if": { "properties": { "type": { "const": "text" } } }, "then": { "$ref": "#/$defs/text" } }
+      ]
+    },
+    "text": {
+      "type": "object",
+      "required": ["x", "y", "width", "text"],
+      "properties": {
+        "time": { "description": "When the text was made, ms since 1970.", "type": "integer", "minimum": 0 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "x": { "description": "The left edge, px.", "type": "number" },
+        "y": { "description": "The top edge, px.", "type": "number" },
+        "width": { "description": "Where the lines wrap, px.", "type": "number", "exclusiveMinimum": 0 },
+        "size": { "description": "The font size, px. A line is 1.5 times as high.", "type": "number", "exclusiveMinimum": 0 },
+        "text": { "description": "Line breaks are \\n.", "type": "string" }
+      }
     },
     "stroke": {
       "type": "object",

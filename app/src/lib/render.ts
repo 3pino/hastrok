@@ -1,5 +1,6 @@
 import { shown } from './color';
-import { STRIDE, bounds, overlaps, union, visiblePoints, type Box, type Stroke } from './model';
+import { STRIDE, bounds, isText, overlaps, union, visiblePoints, type Box, type Item, type Stroke, type TextBox } from './model';
+import { FONT, LINE_HEIGHT, linesOf } from './text';
 import { fit, type View } from './view';
 
 /** A dot is drawn as a line this long (world units): a line of no length may not be drawn at all. */
@@ -34,18 +35,33 @@ export function clear(ctx: CanvasRenderingContext2D): void {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
+/** Placed as the page places the letters of a box, so that a text does not move when its box is closed. */
+export function drawText(ctx: CanvasRenderingContext2D, t: TextBox, dark = false): void {
+  ctx.fillStyle = shown(t.color, dark);
+  ctx.font = `${t.size}px ${FONT}`;
+  ctx.textBaseline = 'alphabetic';
+  const { fontBoundingBoxAscent: up = t.size * 0.88, fontBoundingBoxDescent: down = t.size * 0.12 } = ctx.measureText('あ');
+  const height = t.size * LINE_HEIGHT;
+  const baseline = t.y + (height - up - down) / 2 + up;
+  linesOf(t).forEach((line, i) => ctx.fillText(line.text, t.x, baseline + i * height));
+}
+
 /** `visible` is in world coordinates. */
-export function drawStrokes(
+export function drawItems(
   ctx: CanvasRenderingContext2D,
-  strokes: Stroke[],
+  items: Item[],
   visible: Box,
   level: number,
   dark = false,
 ): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const s of strokes) {
+  for (const s of items) {
     if (!overlaps(bounds(s), visible)) continue;
+    if (isText(s)) {
+      drawText(ctx, s, dark);
+      continue;
+    }
     ctx.strokeStyle = shown(s.color, dark);
     ctx.lineWidth = s.width;
     ctx.stroke(pathOf(s, level));
@@ -71,22 +87,22 @@ export function drawSegments(ctx: CanvasRenderingContext2D, s: Stroke, from: num
   ctx.stroke();
 }
 
-export function contentOf(strokes: Stroke[]): Box | null {
-  return strokes.length > 0 ? strokes.map(bounds).reduce(union) : null;
+export function contentOf(items: Item[]): Box | null {
+  return items.length > 0 ? items.map(bounds).reduce(union) : null;
 }
 
-export function thumbnail(strokes: Stroke[], width = 240, height = 160): string {
+export function thumbnail(items: Item[], width = 240, height = 160): string {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
-  const content = contentOf(strokes);
+  const content = contentOf(items);
   if (content) {
     const view = fit(content, width, height);
     setView(ctx, view, 1);
-    drawStrokes(ctx, strokes, content, detailLevel(view.scale));
+    drawItems(ctx, items, content, detailLevel(view.scale));
   }
   return canvas.toDataURL('image/png');
 }

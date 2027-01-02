@@ -7,7 +7,7 @@
   import Settings from './components/Settings.svelte';
   import { fromObjects } from './lib/format';
   import { allFilesGranted, folder, memos, onShortcut, takeShortcut, type Shortcut } from './lib/native';
-  import type { Stroke } from './lib/model';
+  import type { Item } from './lib/model';
   import { loadPrefs } from './lib/prefs';
   import { depthOf, memoName, parentOf } from './lib/tree';
 
@@ -20,7 +20,7 @@
   let picking = $state<string | null>(null);
   /** The folder the list shows, relative to the saving folder. */
   let path = $state('');
-  let opened = $state.raw<{ id: string; strokes: Stroke[] } | null>(null);
+  let opened = $state.raw<{ id: string; items: Item[] } | null>(null);
   let closing = $state(false);
   let editor = $state<ReturnType<typeof Editor>>();
   let list = $state<ReturnType<typeof List>>();
@@ -57,10 +57,10 @@
     return true;
   }
 
-  function show(id: string, strokes: Stroke[]) {
+  function show(id: string, items: Item[]) {
     error = null;
     choosing = false;
-    opened = { id, strokes };
+    opened = { id, items };
   }
 
   async function open(id: string) {
@@ -92,7 +92,7 @@
   function follow() {
     if (!pending || !ready || saveFolder === null || blocked) return;
     if (opened) {
-      editor?.back();
+      while (editor?.depth()) editor.back();
       back();
       return;
     }
@@ -196,7 +196,7 @@
     <Editor
       bind:this={editor}
       id={opened.id}
-      initial={opened.strokes}
+      initial={opened.items}
       onback={back}
       onstay={() => {
         closing = false;

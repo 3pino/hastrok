@@ -1,13 +1,13 @@
-// The picture of the finished lines, kept as tiles: moving the view copies tiles instead of drawing the lines
-// again, and tiles that are missing are drawn a little in each frame, so that the screen stays responsive
+// The picture of the finished lines and texts, kept as tiles: moving the view copies tiles instead of drawing
+// them again, and tiles that are missing are drawn a little in each frame, so that the screen stays responsive
 // however many lines there are.
 
-import { bounds, overlaps, pointCount, union, type Box, type Stroke } from './model';
-import { detailLevel, drawStrokes } from './render';
+import { bounds, isText, overlaps, pointCount, union, type Box, type Item } from './model';
+import { detailLevel, drawItems } from './render';
 
 /** The side of a tile, device px. */
 const SIZE = 512;
-// The work of a frame, counted in points of the lines drawn; it follows the time the frames take
+// The work of a frame, counted in points of the lines drawn, and letters of texts; it follows the time the frames take
 const FIRST_BUDGET = 50_000;
 const MIN_BUDGET = 2_000;
 const MAX_BUDGET = 500_000;
@@ -59,25 +59,27 @@ function onScreen(camera: Camera, screen: Size): [number, number][] {
   return found.sort((a, b) => far(a) - far(b));
 }
 
-function cost(strokes: Stroke[], area: Box): number {
+const weight = (item: Item) => (isText(item) ? item.text.length : pointCount(item));
+
+function cost(items: Item[], area: Box): number {
   let points = 0;
-  for (const s of strokes) if (overlaps(bounds(s), area)) points += pointCount(s);
+  for (const s of items) if (overlaps(bounds(s), area)) points += weight(s);
   return points;
 }
 
 export class LinePicture {
-  private strokes: Stroke[];
+  private items: Item[];
   private layer: Layer | null = null;
   /** The last zoom that covered the screen, shown scaled until the new one does. */
   private older: Layer | null = null;
   /** Lines added while the picture was incomplete, drawn on top until it is complete. */
-  private fresh: Stroke[] = [];
+  private fresh: Item[] = [];
   private lastScale = 0;
   private budget = FIRST_BUDGET;
   private dark = false;
 
-  constructor(strokes: Stroke[]) {
-    this.strokes = strokes;
+  constructor(items: Item[]) {
+    this.items = items;
   }
 
   setDark(dark: boolean): void {
@@ -102,7 +104,7 @@ export class LinePicture {
         maxX: (screen.width - camera.x) / camera.scale,
         maxY: (screen.height - camera.y) / camera.scale,
       };
-      drawStrokes(ctx, this.fresh, visible, detailLevel(camera.scale), this.dark);
+      drawItems(ctx, this.fresh, visible, detailLevel(camera.scale), this.dark);
     }
   }
 
@@ -146,8 +148,8 @@ export class LinePicture {
   }
 
   /** `appended`: `changed` were only added, on top of the others. */
-  update(strokes: Stroke[], changed: Stroke[], appended: boolean): void {
-    this.strokes = strokes;
+  update(items: Item[], changed: Item[], appended: boolean): void {
+    this.items = items;
     if (changed.length === 0) return;
     const area = changed.map(bounds).reduce(union);
     for (const layer of [this.older, this.layer]) {
@@ -164,17 +166,17 @@ export class LinePicture {
     }
     if (appended) this.fresh.push(...changed);
     else {
-      const present = new Set(strokes);
+      const present = new Set(items);
       this.fresh = this.fresh.filter((s) => present.has(s));
     }
   }
 
   /** False when the change is more than the work of a frame. */
-  private patch(tile: Tile, scale: number, area: Box, added: Stroke[] | null): boolean {
+  private patch(tile: Tile, scale: number, area: Box, added: Item[] | null): boolean {
     const own = areaOf(tile, scale);
     if (added) {
       if (cost(added, own) > this.budget) return false;
-      drawStrokes(worldContext(tile.done!, tile, scale), added, own, detailLevel(scale), this.dark);
+      drawItems(worldContext(tile.done!, tile, scale), added, own, detailLevel(scale), this.dark);
       return true;
     }
     const left = Math.max(0, Math.floor(area.minX * scale - tile.tx * SIZE) - 1);
@@ -187,7 +189,7 @@ export class LinePicture {
       maxX: (tile.tx * SIZE + right) / scale,
       maxY: (tile.ty * SIZE + bottom) / scale,
     };
-    if (cost(this.strokes, part) > this.budget) return false;
+    if (cost(this.items, part) > this.budget) return false;
     const ctx = tile.done!.getContext('2d')!;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -195,7 +197,7 @@ export class LinePicture {
     ctx.rect(left, top, right - left, bottom - top);
     ctx.clip();
     ctx.clearRect(left, top, right - left, bottom - top);
-    drawStrokes(worldContext(tile.done!, tile, scale), this.strokes, part, detailLevel(scale), this.dark);
+    drawItems(worldContext(tile.done!, tile, scale), this.items, part, detailLevel(scale), this.dark);
     ctx.restore();
     return true;
   }
@@ -204,15 +206,15 @@ export class LinePicture {
   private draw(tile: Tile, scale: number, left: number): number {
     const job = tile.job!;
     const area = areaOf(tile, scale);
-    const batch: Stroke[] = [];
-    for (; job.next < this.strokes.length && left > 0; job.next++) {
-      const s = this.strokes[job.next];
+    const batch: Item[] = [];
+    for (; job.next < this.items.length && left > 0; job.next++) {
+      const s = this.items[job.next];
       if (!overlaps(bounds(s), area)) continue;
       batch.push(s);
-      left -= pointCount(s);
+      left -= weight(s);
     }
-    drawStrokes(worldContext(job.canvas, tile, scale), batch, area, detailLevel(scale), this.dark);
-    if (job.next >= this.strokes.length) {
+    drawItems(worldContext(job.canvas, tile, scale), batch, area, detailLevel(scale), this.dark);
+    if (job.next >= this.items.length) {
       tile.done = job.canvas;
       tile.job = null;
     }

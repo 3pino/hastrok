@@ -14,16 +14,32 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Redo2 from '@lucide/svelte/icons/redo-2';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import TypeIcon from '@lucide/svelte/icons/type';
   import Undo2 from '@lucide/svelte/icons/undo-2';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import Palette from './Palette.svelte';
   import PenMenu from './PenMenu.svelte';
   import ReloadButton from './ReloadButton.svelte';
+  import TextField from './TextField.svelte';
   import ViewMenu from './ViewMenu.svelte';
-  import { applyChange, hits, invert, newId, pointCount, removal, type Change, type Placed, type Stroke } from '../lib/model';
+  import {
+    applyChange,
+    hits,
+    invert,
+    isText,
+    newId,
+    pointCount,
+    removal,
+    type Change,
+    type Item,
+    type Placed,
+    type Stroke,
+    type TextBox,
+  } from '../lib/model';
   import { encodeChange, fromObjects, round } from '../lib/format';
   import { fit, pinch, toWorld, zoomAt, type Point, type View } from '../lib/view';
-  import { clear, contentOf, drawSegments, setView, thumbnail } from '../lib/render';
+  import { clear, contentOf, drawSegments, drawText, setView, thumbnail } from '../lib/render';
+  import { FONT_SIZES, LINE_HEIGHT, textBounds } from '../lib/text';
   import { LinePicture, type Camera } from '../lib/picture';
   import { onColor, shown, type Lch } from '../lib/color';
   import { drawGrid } from '../lib/grid';
@@ -41,7 +57,7 @@
     onstay,
   }: {
     id: string;
-    initial: Stroke[];
+    initial: Item[];
     /** The parent is to call `close()` then. */
     onback: () => void;
     /** `error` is '' when the file is written, else what to tell the user. */
@@ -56,12 +72,17 @@
   const TOOLBAR = 52;
   const ZOOM_STEP = 1.25;
   const SAVE_FAILED = '保存できませんでした';
+  /** px a finger may move and still have tapped; the pen is steadier. */
+  const FINGER_TAP = 8;
+  const PEN_TAP = 4;
 
-  let tool = $state<'pen' | 'eraser' | 'move'>('pen');
+  type Tool = 'pen' | 'eraser' | 'move' | 'text';
+  let tool = $state<Tool>('pen');
   const kept = loadPen();
   let colors = $state.raw(kept.colors);
   let color = $state(kept.color);
   let width = $state(kept.width);
+  let fontSize = $state(kept.fontSize);
   let oklch = $state.raw(kept.oklch);
   type Menu = { from: Point; onPaper: boolean; hovered: Choice | null };
   let menu = $state.raw<Menu | null>(null);
@@ -91,10 +112,11 @@
   let squares: HTMLCanvasElement;
   let base: HTMLCanvasElement;
   let live: HTMLCanvasElement;
+  let field: TextField;
 
-  // The lines and the view are not reactive: the canvas is drawn by hand
+  // What is on the paper and the view are not reactive: the canvas is drawn by hand
   // svelte-ignore state_referenced_locally
-  let strokes: Stroke[] = initial;
+  let items: Item[] = initial;
   let past: Change[] = [];
   let future: Change[] = [];
   // svelte-ignore state_referenced_locally
@@ -106,11 +128,32 @@
   let rect: DOMRect;
 
   type Drag =
-    | { kind: 'draw'; pointer: number; stroke: Stroke; start: number }
+    | {
+        kind: 'draw';
+        pointer: number;
+        stroke: Stroke;
+        start: number;
+        from: Point;
+        /** It has moved too far to be a tap. */
+        far: boolean;
+        /** In `text`, what a tap does instead of leaving a dot. */
+        tap: { mouse: boolean; inside: boolean } | null;
+      }
     | { kind: 'erase'; pointer: number; removed: Placed[] }
     | { kind: 'pan'; pointer: number; last: Point }
-    | { kind: 'menu'; pointer: number };
+    | { kind: 'menu'; pointer: number }
+    /** The pen or the mouse on a text: a tap opens it, a movement carries it. */
+    | { kind: 'box'; pointer: number; item: TextBox; from: Point; mouse: boolean };
   let drag: Drag | null = null;
+
+  /** The text being typed. Its changes are sent as they are typed, and taken back as one. */
+  let writing: { item: TextBox; original: TextBox | null; before: string | null } | null = null;
+  /** A text being carried, drawn on the live canvas meanwhile. */
+  let carried: { item: TextBox; now: TextBox; from: Point } | null = null;
+  /** A finger in `text` that may turn out to be a tap or to carry a text. */
+  let poke: { pointer: number; from: Point; item: TextBox | null; inside: boolean; far: boolean } | null = null;
+  /** The id of the text that the picture leaves out, being typed or carried. */
+  let hidden: string | null = null;
 
   /** A touch of the pen, to take back what it did when its button turns out to have been held. */
   type Touch = {
@@ -146,9 +189,16 @@
     else clear(context(squares));
   }
 
+  const drawn = () => (hidden === null ? items : items.filter((i) => i.id !== hidden));
+
+  function placeText() {
+    if (writing) field.place(writing.item, view, shown(writing.item.color, ground.dark));
+  }
+
   function compose() {
     drawSquares();
     picture.compose(context(base), camera());
+    placeText();
     percent = Math.round(view.scale * 100);
   }
 
@@ -170,7 +220,7 @@
     if (worked) picture.tune(interval, displayMs);
     if (interval > 4) displayMs = Math.min(displayMs, interval);
     // Not while a line is being written: drawing the picture would delay it
-    worked = drag?.kind !== 'draw' && picture.work(camera(), base);
+    worked = drag?.kind !== 'draw' && !carried && picture.work(camera(), base);
     compose();
     if (worked) schedule();
   }
@@ -185,7 +235,7 @@
     // A canvas of a new size is empty
     squared = '';
     if (!placed && rect.width > 0) {
-      view = fit(contentOf(strokes), rect.width, rect.height);
+      view = fit(contentOf(items), rect.width, rect.height);
       placed = true;
     }
     paper = { width: rect.width, height: rect.height };
@@ -199,14 +249,24 @@
       setView(ctx, view, dpr);
       drawSegments(ctx, drag.stroke, 0, ground.dark);
     }
+    drawCarried();
     schedule();
   }
 
   function apply(change: Change) {
-    strokes = applyChange(strokes, change);
+    items = applyChange(items, change);
     const appended = change.remove.length === 0 && change.add.every((p) => p.before === null);
-    const changed = [...change.remove, ...change.add].map((p) => p.stroke);
-    picture.update(strokes, changed, appended);
+    const changed = [...change.remove, ...change.add].map((p) => p.item).filter((i) => i.id !== hidden);
+    picture.update(drawn(), changed, appended);
+    compose();
+    schedule();
+  }
+
+  /** Leave `item` out of the picture, and put back the one left out before. */
+  function hide(item: TextBox | null) {
+    const changed = [items.find((i) => i.id === hidden), item].filter((i) => i != null);
+    hidden = item?.id ?? null;
+    picture.update(drawn(), changed, false);
     compose();
     schedule();
   }
@@ -239,6 +299,7 @@
   }
 
   function undo() {
+    commitText();
     release();
     const change = past.pop();
     if (!change) return;
@@ -250,6 +311,7 @@
   }
 
   function redo() {
+    commitText();
     release();
     const change = future.pop();
     if (!change) return;
@@ -320,17 +382,17 @@
   }
 
   async function savePicture(path: string) {
-    if (!stale || strokes.length === 0) return;
+    if (!stale || items.length === 0) return;
     stale = false;
-    await memos.saveThumb(path, thumbnail(strokes)).catch(() => {});
+    await memos.saveThumb(path, thumbnail(items)).catch(() => {});
   }
 
   function reloaded(objects: unknown[]): boolean {
     let next = fromObjects(objects);
     for (const change of held ? [...unsent, held.change] : unsent) next = applyChange(next, change);
     if (drag?.kind === 'erase') next = applyChange(next, { add: [], remove: drag.removed });
-    const known = new Map(strokes.map((s) => [s.id, s]));
-    const changed: Stroke[] = [];
+    const known = new Map(items.map((s) => [s.id, s]));
+    const changed: Item[] = [];
     next = next.map((s) => {
       const old = known.get(s.id);
       known.delete(s.id);
@@ -345,9 +407,20 @@
     });
     changed.push(...known.values());
     if (changed.length === 0) return false;
-    strokes = next;
+    items = next;
     stale = true;
-    picture.update(strokes, changed, false);
+    picture.update(
+      drawn(),
+      changed.filter((i) => i.id !== hidden),
+      false,
+    );
+    // A text changed or removed elsewhere while it is open: that version is kept, and the box closed
+    if (changed.some((i) => i.id === writing?.item.id)) {
+      writing = null;
+      field.hide();
+      hide(null);
+    }
+    if (changed.some((i) => i.id === carried?.item.id)) drop();
     compose();
     schedule();
     return true;
@@ -372,11 +445,18 @@
     void watchFile();
   }
 
-  const same = (a: Stroke, b: Stroke) =>
-    a.color === b.color &&
-    a.width === b.width &&
-    a.points.length === b.points.length &&
-    a.points.every((v, i) => v === b.points[i]);
+  function same(a: Item, b: Item): boolean {
+    if (isText(a) || isText(b)) {
+      if (!isText(a) || !isText(b)) return false;
+      return (['text', 'color', 'size', 'x', 'y', 'width'] as const).every((key) => a[key] === b[key]);
+    }
+    return (
+      a.color === b.color &&
+      a.width === b.width &&
+      a.points.length === b.points.length &&
+      a.points.every((v, i) => v === b.points[i])
+    );
+  }
 
   async function check() {
     if (document.visibilityState !== 'visible') return;
@@ -389,6 +469,7 @@
   export async function close() {
     if (closing) return;
     closing = true;
+    commitText();
     const path = await saved(memos.close);
     if (unsent.length > 0) {
       // These are only here, so leaving would lose them. With the others, what was taken is in the journal
@@ -402,6 +483,7 @@
 
   /** Hands every line to the core; throws when it cannot, as the app must not quit then. */
   export async function hold() {
+    commitText();
     await saved(memos.flush);
     if (unsent.length > 0) throw new Error('lines not saved');
   }
@@ -422,9 +504,9 @@
   function erase(at: Point[]): Placed[] {
     const radius = ERASER_RADIUS / view.scale;
     const world = at.map((p) => toWorld(view, p));
-    const hit = new Set(strokes.filter((s) => world.some((p) => hits(s, p.x, p.y, radius))));
+    const hit = new Set(items.filter((s) => world.some((p) => hits(s, p.x, p.y, radius))));
     if (hit.size === 0) return [];
-    const removed = removal(strokes, hit);
+    const removed = removal(items, hit);
     apply({ add: [], remove: removed });
     return removed;
   }
@@ -452,7 +534,18 @@
       return;
     }
     if (finger) {
-      if (touches.size === 0) beforeTouch = view;
+      // Keeps the focus, and so the on-screen keyboard, in the field
+      if (tool === 'text') e.preventDefault();
+      if (touches.size === 0) {
+        beforeTouch = view;
+        poke =
+          tool === 'text' && !penNear
+            ? { pointer: e.pointerId, from: at, item: textAt(at), inside: inBox(at), far: false }
+            : null;
+      } else {
+        // Two fingers move the page
+        drop();
+      }
       touches.set(e.pointerId, at);
       area.setPointerCapture(e.pointerId);
       return;
@@ -460,6 +553,7 @@
     if (touches.size > 0) {
       // The hand landed before the pen: put the page back
       touches.clear();
+      drop();
       if (beforeTouch) view = beforeTouch;
       compose();
     }
@@ -476,11 +570,25 @@
     } else if (e.button === 1 || tool === 'move') {
       drag = { kind: 'pan', pointer: e.pointerId, last: at };
     } else if (tool === 'eraser' || eraserEnd) {
+      commitText();
       drag = { kind: 'erase', pointer: e.pointerId, removed: erase([at]) };
     } else if (e.button === 0) {
+      const mouse = e.pointerType === 'mouse';
+      let tap = null;
+      if (tool === 'text') {
+        const inside = inBox(at);
+        const item = inside ? null : textAt(at);
+        if (item) {
+          drag = { kind: 'box', pointer: e.pointerId, item, from: at, mouse };
+          return;
+        }
+        tap = { mouse, inside };
+        // Writing elsewhere closes the box
+        if (!inside) commitText();
+      }
       const stroke: Stroke = { id: newId(), color, width, time: Date.now(), points: [] };
       addPoint(stroke, e, e.timeStamp);
-      drag = { kind: 'draw', pointer: e.pointerId, stroke, start: e.timeStamp };
+      drag = { kind: 'draw', pointer: e.pointerId, stroke, start: e.timeStamp, from: at, far: false, tap };
       const ctx = context(live);
       setView(ctx, view, dpr);
       drawSegments(ctx, stroke, 0, ground.dark);
@@ -491,6 +599,17 @@
     const touch = touches.get(e.pointerId);
     if (touch) {
       const at = position(e);
+      if (poke?.pointer === e.pointerId) {
+        if (!poke.far) {
+          if (Math.hypot(at.x - poke.from.x, at.y - poke.from.y) <= FINGER_TAP) return;
+          poke.far = true;
+          if (poke.item && !poke.inside) pickUp(poke.item, poke.from);
+        }
+        if (carried) {
+          carry(at);
+          return;
+        }
+      }
       // The latest other one: an earlier one may be the resting hand
       const other = [...touches].filter(([pointer]) => pointer !== e.pointerId).at(-1)?.[1];
       if (other) view = pinch(view, [touch, other], [at, other]);
@@ -505,9 +624,20 @@
       hover(position(e));
       return;
     }
+    if (drag.kind === 'box') {
+      const at = position(e);
+      if (!carried) {
+        if (Math.hypot(at.x - drag.from.x, at.y - drag.from.y) <= (drag.mouse ? PEN_TAP : FINGER_TAP)) return;
+        pickUp(drag.item, drag.from);
+      }
+      carry(at);
+      return;
+    }
     const coalesced = e.getCoalescedEvents?.() ?? [];
     const events = coalesced.length > 0 ? coalesced : [e];
     if (drag.kind === 'draw') {
+      const at = position(e);
+      if (Math.hypot(at.x - drag.from.x, at.y - drag.from.y) > PEN_TAP) drag.far = true;
       const from = pointCount(drag.stroke);
       for (const each of events) addPoint(drag.stroke, each, drag.start);
       const ctx = context(live);
@@ -526,7 +656,7 @@
   function finish(done: Drag, until = 0): Change | null {
     let change: Change | null = null;
     if (done.kind === 'draw') {
-      change = { add: [{ stroke: done.stroke, before: null }], remove: [] };
+      change = { add: [{ item: done.stroke, before: null }], remove: [] };
       apply(change);
       clear(context(live));
     } else if (done.kind === 'erase' && done.removed.length > 0) {
@@ -538,7 +668,14 @@
   }
 
   function up(e: PointerEvent) {
-    if (touches.delete(e.pointerId)) return;
+    if (touches.delete(e.pointerId)) {
+      if (poke?.pointer !== e.pointerId) return;
+      const tapped = poke;
+      poke = null;
+      if (carried) setDown(true);
+      else if (!tapped.far) tapText(tapped.from, tapped.inside, tapped.item, true);
+      return;
+    }
     if (!drag || drag.pointer !== e.pointerId) return;
     const done = drag;
     drag = null;
@@ -551,6 +688,17 @@
     // The signal of the pen's button may still come for this touch (Android)
     if (touched) touched.at = position(e);
     ended = touched;
+    if (done.kind === 'box') {
+      if (carried) setDown(true);
+      else openText(done.item, true, done.mouse);
+      return;
+    }
+    // A tap in `text` opens a box, or brings up the keyboard in the open one, and leaves no dot
+    if (done.kind === 'draw' && done.tap && !done.far && (!done.tap.inside || done.tap.mouse)) {
+      clear(context(live));
+      tapText(done.from, done.tap.inside, null, done.tap.mouse);
+      return;
+    }
     const redoable = future;
     const change = finish(done, isAndroid && touched ? touched.downAt + LATEST : 0);
     if (ended) Object.assign(ended, { change, future: redoable });
@@ -558,6 +706,7 @@
 
   function cancel(e: PointerEvent) {
     if (touches.delete(e.pointerId)) {
+      if (poke?.pointer === e.pointerId) drop();
       // Taken away (the system saw a palm): put the page back
       if (beforeTouch) view = beforeTouch;
       compose();
@@ -570,7 +719,173 @@
     contact = ended = null;
     if (done.kind === 'draw') clear(context(live));
     else if (done.kind === 'menu') closeMenus();
+    else if (done.kind === 'box') drop();
     else finish(done);
+  }
+
+  /** The text under a point, other than the one being typed. */
+  function textAt(at: Point): TextBox | null {
+    const p = toWorld(view, at);
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      if (isText(item) && item.id !== writing?.item.id && hits(item, p.x, p.y, 6 / view.scale)) return item;
+    }
+    return null;
+  }
+
+  /** In the frame of the box being typed in. */
+  function inBox(at: Point): boolean {
+    if (!writing) return false;
+    const p = toWorld(view, at);
+    const around = 8 / view.scale;
+    const { x, y, width } = writing.item;
+    const bottom = textBounds(writing.item).maxY;
+    return p.x >= x - around && p.x <= x + width + around && p.y >= y - around && p.y <= bottom + around;
+  }
+
+  /** Open a box to type in. `soft` brings up the on-screen keyboard: not for the pen. */
+  function openText(item: TextBox, existing: boolean, soft: boolean) {
+    commitText();
+    const at = existing ? items.findIndex((i) => i.id === item.id) : -1;
+    const now = at >= 0 ? (items[at] as TextBox) : item;
+    writing = { item: now, original: at >= 0 ? now : null, before: at >= 0 ? (items[at + 1]?.id ?? null) : null };
+    hide(now);
+    field.show(now.text);
+    placeText();
+    field.focus(soft);
+    if (soft) keepInSight();
+  }
+
+  function newText(at: Point, soft: boolean) {
+    const from = toWorld(view, at);
+    openText(
+      {
+        id: newId(),
+        color,
+        time: Date.now(),
+        x: round.position(from.x),
+        y: round.position(from.y - (fontSize * LINE_HEIGHT) / 2),
+        // To near the right edge of the screen, the frame included, and wide enough for some letters
+        width: round.position(Math.max(240, paper.width - at.x - 12) / view.scale),
+        size: fontSize,
+        text: '',
+      },
+      false,
+      soft,
+    );
+  }
+
+  function tapText(at: Point, inside: boolean, item: TextBox | null, soft: boolean) {
+    if (inside) {
+      if (soft) {
+        field.focus(true);
+        keepInSight();
+      }
+    } else if (item) openText(item, true, soft);
+    else newText(at, soft);
+  }
+
+  /** The box as the memo is to have it now: sent at once, and taken back as one (`commitText`). */
+  function put(next: TextBox | null) {
+    const { id } = writing!.item;
+    const at = items.findIndex((i) => i.id === id);
+    const now = at >= 0 ? items[at] : null;
+    if (now === next || (now && next && same(now, next))) return;
+    release();
+    const before = at >= 0 ? (items[at + 1]?.id ?? null) : writing!.before;
+    const change = { remove: now ? [{ item: now, before }] : [], add: next ? [{ item: next, before }] : [] };
+    apply(change);
+    send(change);
+  }
+
+  /** Take what the field holds. */
+  function typed(text: string) {
+    if (!writing) return;
+    writing.item = { ...writing.item, text };
+    put(text ? writing.item : null);
+  }
+
+  function input(text: string, composing: boolean) {
+    if (!composing) typed(text);
+    placeText();
+    keepInSight();
+  }
+
+  function restyle(part: Partial<Pick<TextBox, 'color' | 'size'>>) {
+    if (!writing) return;
+    writing.item = { ...writing.item, ...part };
+    typed(field.value());
+    placeText();
+  }
+
+  function commitText() {
+    if (!writing) return;
+    const { original, before } = writing;
+    const text = field.value().replace(/\s+$/, '');
+    const final = text ? { ...writing.item, text } : null;
+    put(final);
+    writing = null;
+    field.hide();
+    hide(null);
+    if (original ? final && same(original, final) : !final) return;
+    past.push({ remove: original ? [{ item: original, before }] : [], add: final ? [{ item: final, before }] : [] });
+    future = [];
+    history();
+  }
+
+  /** The on-screen keyboard covers the bottom of the screen: the box being typed in is moved above it. */
+  function keepInSight() {
+    if (!writing || !window.visualViewport || drag) return;
+    const under = field.bottom() + 12 - (window.visualViewport.offsetTop + window.visualViewport.height);
+    if (under > 0) look({ ...view, y: view.y - under });
+  }
+
+  function drawCarried() {
+    if (!carried) return;
+    const ctx = context(live);
+    clear(ctx);
+    setView(ctx, view, dpr);
+    drawText(ctx, carried.now, ground.dark);
+  }
+
+  function pickUp(item: TextBox, from: Point) {
+    commitText();
+    const now = items.find((i) => i.id === item.id);
+    if (!now || !isText(now)) return;
+    carried = { item: now, now, from };
+    hide(now);
+    drawCarried();
+  }
+
+  function carry(at: Point) {
+    if (!carried) return;
+    const { item, from } = carried;
+    carried.now = {
+      ...item,
+      x: round.position(item.x + (at.x - from.x) / view.scale),
+      y: round.position(item.y + (at.y - from.y) / view.scale),
+    };
+    drawCarried();
+  }
+
+  function setDown(there: boolean) {
+    if (!carried) return;
+    const { item, now } = carried;
+    carried = null;
+    clear(context(live));
+    hide(null);
+    const at = items.findIndex((i) => i.id === item.id);
+    if (!there || at < 0 || same(item, now)) return;
+    const before = items[at + 1]?.id ?? null;
+    const change = { remove: [{ item, before }], add: [{ item: now, before }] };
+    apply(change);
+    remember(change);
+  }
+
+  /** Give up the tap or the carrying of a finger. */
+  function drop() {
+    poke = null;
+    setDown(false);
   }
 
   function near(e: PointerEvent) {
@@ -618,7 +933,25 @@
     if (menu?.hovered) choose(menu.hovered);
   }
 
-  const keep = () => savePen({ colors, color, width, oklch });
+  const keep = () => savePen({ colors, color, width, fontSize, oklch });
+
+  function setTool(next: Tool) {
+    if (next !== 'text') commitText();
+    tool = next;
+  }
+
+  /** What the pen or the eraser in the popup or on the button turns the tool into. */
+  const other = (): 'pen' | 'eraser' => (tool === 'eraser' || tool === 'text' ? 'pen' : 'eraser');
+
+  function toggleText() {
+    closeMenus();
+    if (tool === 'text') setTool('pen');
+    else {
+      tool = 'text';
+      // A box at once, so that there is a place to type in
+      newText({ x: 40, y: paper.height * 0.68 }, false);
+    }
+  }
 
   function showTaken(at: Point, taking: 'pen' | 'eraser') {
     clearTimeout(takenTimer);
@@ -635,20 +968,29 @@
       return;
     }
     if (choice.kind === 'tool') {
-      const taking = tool === 'eraser' ? 'pen' : 'eraser';
-      tool = taking;
+      const taking = other();
+      setTool(taking);
       if (asked?.onPaper) showTaken(asked.from, taking);
+    } else if (choice.kind === 'color') takeColor(colors[choice.index]);
+    else if (tool === 'text') {
+      fontSize = FONT_SIZES[choice.index].value;
+      restyle({ size: fontSize });
     } else {
-      if (choice.kind === 'size') width = SIZES[choice.index].value;
-      else color = colors[choice.index];
+      width = SIZES[choice.index].value;
       tool = 'pen';
     }
     keep();
   }
 
+  /** For what is written next, and for the text being typed. */
+  function takeColor(value: string) {
+    color = value;
+    if (tool === 'text') restyle({ color });
+    else tool = 'pen';
+  }
+
   function selectColor(index: number) {
-    color = colors[index];
-    tool = 'pen';
+    takeColor(colors[index]);
     keep();
   }
 
@@ -656,8 +998,7 @@
   function editColor(index: number, value: string, made: Lch) {
     colors = colors.map((each, i) => (i === index ? value : each));
     oklch = { ...oklch, [value]: made };
-    color = value;
-    tool = 'pen';
+    takeColor(value);
   }
 
   function addColor() {
@@ -717,6 +1058,7 @@
 
   function abandon(done: Drag, touched: Touch) {
     if (done.kind === 'draw') clear(context(live));
+    else if (done.kind === 'box') setDown(false);
     else if (done.kind === 'erase' && done.removed.length > 0) apply(invert({ add: [], remove: done.removed }));
     else if (done.kind === 'pan') {
       view = touched.view;
@@ -777,9 +1119,9 @@
     console.info(`[pen] button pressed: ${presses}`);
     if (drag || closing) return;
     closeMenus();
-    if (presses % 2) tool = tool === 'eraser' ? 'pen' : 'eraser';
+    if (presses % 2) setTool(other());
     // Shown where the pen is, while it is near. The round button shows it in any case
-    if (penNear && tool !== 'move') showTaken(penAt, tool);
+    if (penNear && (tool === 'pen' || tool === 'eraser')) showTaken(penAt, tool);
   }
 
   /** Not while the pen is on the paper: what it does there goes by the view. */
@@ -790,7 +1132,7 @@
   }
 
   const zoomBy = (factor: number) => look(zoomAt(view, { x: rect.width / 2, y: rect.height / 2 }, factor));
-  const fitAll = () => look(fit(contentOf(strokes), rect.width, rect.height, TOOLBAR));
+  const fitAll = () => look(fit(contentOf(items), rect.width, rect.height, TOOLBAR));
 
   function toggleGrid() {
     grid = !grid;
@@ -819,24 +1161,29 @@
     viewMenu = { x: button.x + button.width / 2 - rect.left, y: TOOLBAR };
   }
 
-  let beforeMove: 'pen' | 'eraser' = 'pen';
+  let beforeMove: Exclude<Tool, 'move'> = 'pen';
 
   function toggleMove() {
     closeMenus();
     if (tool === 'move') tool = beforeMove;
     else {
       beforeMove = tool;
-      tool = 'move';
+      setTool('move');
     }
   }
 
   function leaveMemo() {
     closeMenus();
+    // Going back once from `text` only leaves it
+    if (tool === 'text') setTool('pen');
     onback();
   }
 
-  export const depth = () => (menu || palette || viewMenu ? 1 : 0);
-  export const back = () => closeMenus();
+  export const depth = () => (menu || palette || viewMenu || tool === 'text' ? 1 : 0);
+  export function back() {
+    if (menu || palette || viewMenu) closeMenus();
+    else setTool('pen');
+  }
 
   function wheel(e: WheelEvent) {
     e.preventDefault();
@@ -847,9 +1194,13 @@
   }
 
   function keys(e: KeyboardEvent) {
-    if (e.key === 'Escape') closeMenus();
-    // In a box for a number, undo is that of its text
-    if (!e.ctrlKey || drag || e.target instanceof HTMLInputElement) return;
+    // Also what cancels the letters the input method is composing
+    if (e.key === 'Escape' && !e.isComposing) {
+      if (menu || palette || viewMenu) closeMenus();
+      else commitText();
+    }
+    // In a field, undo is that of its text
+    if (!e.ctrlKey || drag || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === 'z' && !e.shiftKey) undo();
     else if (e.key === 'y' || (e.key === 'Z' && e.shiftKey)) redo();
     else return;
@@ -866,11 +1217,14 @@
       if (document.visibilityState === 'visible') void check();
       else {
         closeMenus();
+        // With the letters still being composed
+        if (writing) typed(field.value());
         // The app may be closed from here without coming back to the memo
         void saved(memos.flush).then((path) => (path ? savePicture(path) : undefined));
       }
     };
     const focus = () => void check();
+    window.visualViewport?.addEventListener('resize', keepInSight);
     const offButton = onPenButton(penButton);
     const offAway = onPenAway(penAway);
     const offPress = onPenPress(penPressed);
@@ -901,6 +1255,7 @@
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('focus', focus);
       window.removeEventListener('blur', closeMenus);
+      window.visualViewport?.removeEventListener('resize', keepInSight);
       void unlisten.then((off) => off());
     };
   });
@@ -918,6 +1273,10 @@
     onpointerup={releaseMenu}
     onpointercancel={() => (sliding = null)}
     onpointerleave={leave}
+    onpointerdown={(e) => {
+      // What is pressed around the field being typed in does not take the focus, and so the keyboard, from it
+      if (writing && !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)) e.preventDefault();
+    }}
     oncontextmenu={(e) => e.preventDefault()}
     role="presentation"
   >
@@ -935,6 +1294,17 @@
       <canvas bind:this={base}></canvas>
       <canvas bind:this={live}></canvas>
     </div>
+    <TextField
+      bind:this={field}
+      oninput={input}
+      onpress={(e) => {
+        // The pen writes through the field, and a second finger moves the page
+        if (e.pointerType === 'pen' || touches.size > 0) {
+          e.preventDefault();
+          down(e);
+        }
+      }}
+    />
     <div class="bar">
       <IconButton label="一覧" icon={ChevronLeft} iconSize={20} onclick={leaveMemo} />
       <ReloadButton
@@ -956,6 +1326,7 @@
         <button type="button" class="percent" aria-label="表示" aria-expanded={viewMenu !== null} onclick={toggleViewMenu}>{percent}%</button>
         <IconButton label="拡大" icon={Plus} iconSize={20} onclick={() => { closeMenus(); zoomBy(ZOOM_STEP); }} />
       </div>
+      <IconButton label="文字" icon={TypeIcon} iconSize={20} active={tool === 'text'} aria-pressed={tool === 'text'} onclick={toggleText} />
       <IconButton label="元に戻す" icon={Undo2} iconSize={20}
         disabled={!canUndo}
         onclick={() => {
@@ -985,7 +1356,8 @@
         {colors}
         {color}
         {width}
-        erasing={tool === 'eraser'}
+        {fontSize}
+        mode={tool === 'move' ? 'pen' : tool}
         dark={ground.dark}
         hovered={menu.hovered}
         onpick={choose}
