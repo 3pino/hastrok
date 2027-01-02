@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inkOf, joined, splitLines } from './ink';
+import { inkOf, joined, splitLines, textOf } from './ink';
 import type { Stroke } from './model';
 
 let made = 0;
@@ -17,12 +17,19 @@ const character = (id: string, x: number, y: number) => [
   line(`${id}|`, x + 20, y, x + 20, y + 40),
   line(`${id}.`, x + 30, y + 4, x + 36, y + 10),
 ];
-const read = (strokes: Stroke[]) => splitLines(strokes).map((part) => part.map((s) => s.id).join(' '));
+const read = (strokes: Stroke[]) => splitLines(strokes).map((line) => line.flat().map((s) => s.id).join(' '));
 
 describe('lines of handwriting', () => {
   it('keeps the characters of one line together, in the order written', () => {
     const strokes = [...character('a', 0, 0), ...character('b', 50, 4), ...character('c', 100, -3)];
     expect(read(strokes)).toEqual([strokes.map((s) => s.id).join(' ')]);
+  });
+
+  it('parts words set far from each other, each in the order written', () => {
+    const strokes = [...character('b', 200, 0), ...character('a', 0, 0)];
+    expect(splitLines(strokes).map((line) => line.map((run) => run.map((s) => s.id).join(' ')))).toEqual([
+      ['a- a| a.', 'b- b| b.'],
+    ]);
   });
 
   it('parts lines, from the top', () => {
@@ -74,6 +81,11 @@ describe('lines of handwriting', () => {
 
 describe('what is read', () => {
   const below = { top: 40, bottom: 30, size: 20 };
+
+  it('is put together as it lies on the paper', () => {
+    const run = [line('x', 0, 0, 1, 1)];
+    expect(textOf([[run, run], [run], [run]], ['a', 'b', '', 'c'])).toBe('a b\nc');
+  });
 
   it('goes on a new line when written below the text, and else right after it', () => {
     expect(joined('', 'b', below)).toBe('b');

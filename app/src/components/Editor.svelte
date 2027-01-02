@@ -47,7 +47,7 @@
   import { LinePicture, type Camera } from '../lib/picture';
   import { onColor, shown, type Lch } from '../lib/color';
   import { drawGrid } from '../lib/grid';
-  import { inkOf, joined, splitLines, type Line } from '../lib/ink';
+  import { inkOf, joined, splitLines, textOf, type Line } from '../lib/ink';
   import { loadPaper, paperOf, savePaper, type PaperId } from '../lib/paper';
   import { inSight, pick, rightArm, sameChoice, SIZES, under, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
@@ -1001,7 +1001,7 @@
     const strokes = strokesPending().filter((s) => !reading.has(s.id));
     if (strokes.length === 0) return;
     const lines = splitLines(strokes);
-    const letters = lines.flat();
+    const letters = lines.flat(2);
     // What is no part of the writing, such as an underline, stays as lines
     for (const s of strokes) if (!letters.includes(s)) pending.delete(s.id);
     if (letters.length > 0) {
@@ -1010,7 +1010,7 @@
       const ink = inkOf(strokes, lines);
       conversions = conversions
         .then(() => readInk(ink, box.text))
-        .then((read) => takeRead(box, letters, read))
+        .then((read) => takeRead(box, letters, textOf(lines, read)))
         .catch((error) => {
           console.error(`[ink] not read: ${error}`);
           message = READ_FAILED;
@@ -1056,13 +1056,12 @@
   }
 
   /** Put what was read of `letters` into `box`, and take the lines off the paper: one change to take back. */
-  function takeRead(box: TextBox, letters: Stroke[], read: string[]) {
+  function takeRead(box: TextBox, letters: Stroke[], text: string) {
     if (destroyed) return;
     const ids = new Set(letters.map((s) => s.id));
     const strokes = items.filter((i) => ids.has(i.id));
     // Erased or undone meanwhile: what was read is no longer on the paper
     if (strokes.length < letters.length) return;
-    const text = read.filter(Boolean).join('\n');
     if (!text) throw new Error('nothing read');
     if (message === READ_FAILED) message = '';
     if (carried?.item.id === box.id) drop();

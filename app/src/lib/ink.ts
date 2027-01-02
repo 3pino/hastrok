@@ -1,4 +1,4 @@
-// Handwriting as the recognizers take it: one line of writing at a time, with its strokes in the order written
+// Handwriting as the recognizers take it: one run of writing at a time, with its strokes in the order written
 
 import { bounds, STRIDE, union, type Box, type Stroke } from './model';
 
@@ -53,10 +53,26 @@ function isRule(s: Stroke, size: number): boolean {
 }
 
 /**
- * The lines of writing, from the top; each keeps the order its strokes were written in. Strokes that are no part of
- * the writing are in none of them.
+ * A line apart where it is wide open: words set far from each other are read far better on their own.
  */
-export function splitLines(strokes: Stroke[]): Stroke[][] {
+function runs(line: Stroke[], size: number): Stroke[][] {
+  const found: { strokes: Set<Stroke>; right: number }[] = [];
+  for (const s of [...line].sort((a, b) => bounds(a).minX - bounds(b).minX)) {
+    const { minX, maxX } = bounds(s);
+    const run = found.at(-1);
+    if (run && minX - run.right <= size * 1.5) {
+      run.strokes.add(s);
+      run.right = Math.max(run.right, maxX);
+    } else found.push({ strokes: new Set([s]), right: maxX });
+  }
+  return found.map((run) => line.filter((s) => run.strokes.has(s)));
+}
+
+/**
+ * The lines of writing, from the top, each as its runs from the left; a run keeps the order its strokes were
+ * written in. Strokes that are no part of the writing are in none of them.
+ */
+export function splitLines(strokes: Stroke[]): Stroke[][][] {
   if (strokes.length === 0) return [];
   const size = characterSize(strokes);
   const letters = strokes.filter((s) => !isRule(s, size));
@@ -73,15 +89,15 @@ export function splitLines(strokes: Stroke[]): Stroke[][] {
       band.bottom = Math.max(band.bottom, maxY);
     } else bands.push({ strokes: new Set([s]), top: minY, bottom: maxY });
   }
-  return bands.flatMap((band) => cut(letters.filter((s) => band.strokes.has(s)), size));
+  return bands.flatMap((band) => cut(letters.filter((s) => band.strokes.has(s)), size)).map((line) => runs(line, size));
 }
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
-/** `lines` of `splitLines(strokes)`, as the recognizers take them. */
-export function inkOf(strokes: Stroke[], lines: Stroke[][]): Line[] {
+/** The runs of `splitLines(strokes)`, as the recognizers take them. */
+export function inkOf(strokes: Stroke[], lines: Stroke[][][]): Line[] {
   const size = strokes.length > 0 ? characterSize(strokes) : SMALLEST;
-  return lines.map((line) => {
+  return lines.flat().map((line) => {
     const box = boxOf(line);
     const start = Math.min(...line.map((s) => s.time));
     return {
@@ -96,6 +112,15 @@ export function inkOf(strokes: Stroke[], lines: Stroke[][]): Line[] {
       }),
     };
   });
+}
+
+/** What was `read`, a string for each run, put together as it lies in `lines`. */
+export function textOf(lines: Stroke[][][], read: string[]): string {
+  let next = 0;
+  return lines
+    .map((line) => line.map(() => read[next++] ?? '').filter(Boolean).join(' '))
+    .filter(Boolean)
+    .join('\n');
 }
 
 /**
