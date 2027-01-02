@@ -2,6 +2,12 @@
 mod android;
 mod document;
 mod files;
+#[cfg(desktop)]
+mod ink;
+#[cfg(target_os = "linux")]
+mod ink_linux;
+#[cfg(windows)]
+mod ink_windows;
 #[cfg(windows)]
 mod jumplist;
 mod memos;
@@ -23,6 +29,13 @@ use tauri_kit::{
 };
 use tauri_plugin_diag::{DiagConfig, DiagExt};
 
+// What reads handwriting on this system
+#[cfg(target_os = "android")]
+use android as recognizer;
+#[cfg(target_os = "linux")]
+use ink_linux as recognizer;
+#[cfg(windows)]
+use ink_windows as recognizer;
 use memos::{Event, Store};
 use watch::Watch;
 
@@ -82,6 +95,11 @@ fn data(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn cache(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.state::<Home>().0.cache_dir())
+}
+
+#[cfg(target_os = "linux")]
+fn models(app: &AppHandle) -> PathBuf {
+    app.state::<Home>().0.models_dir()
 }
 
 #[cfg(desktop)]
@@ -293,36 +311,18 @@ fn launch_take(app: AppHandle) -> Option<String> {
 
 #[tauri::command(async)]
 fn ink_ready(app: AppHandle) -> Result<bool, String> {
-    #[cfg(target_os = "android")]
-    return android::ink_ready(&app);
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-        Err("unsupported".into())
-    }
+    recognizer::ink_ready(&app)
 }
 
-#[tauri::command(async)]
-fn ink_prepare(app: AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "android")]
-    return android::ink_prepare(&app);
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-        Err("unsupported".into())
-    }
+#[tauri::command]
+async fn ink_prepare(app: AppHandle) -> Result<(), String> {
+    recognizer::ink_prepare(&app).await
 }
 
 /// The letters of handwriting, a string for each line of `lines` (`lib/ink.ts`); `before` is the text they go after.
 #[tauri::command(async)]
 fn ink_read(app: AppHandle, lines: Value, before: String) -> Result<Vec<String>, String> {
-    #[cfg(target_os = "android")]
-    return android::ink_read(&app, lines.to_string(), before);
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (app, lines, before);
-        Err("unsupported".into())
-    }
+    recognizer::ink_read(&app, lines, before)
 }
 
 #[tauri::command(async)]

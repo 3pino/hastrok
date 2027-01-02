@@ -43,7 +43,11 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 
 [target.'cfg(windows)'.dependencies]
+# The points of a stroke, as the system's handwriting recogniser takes them
+windows-collections = "0.3"
 windows = { version = "0.62", features = [
+    "Foundation",
+    "UI_Input_Inking",
     "Win32_Storage_EnhancedStorage",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
@@ -56,6 +60,12 @@ windows = { version = "0.62", features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 # The GTK that Tauri already uses, to get every motion event of the pen
 gtk = "0.19"
+# Handwriting to text: running the recogniser of NDLOCR-Lite, and downloading it (reqwest and rustls as the updater
+# has them)
+tract-onnx = "0.23"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.11"
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Grants the access to all files through Shizuku
