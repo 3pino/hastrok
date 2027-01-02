@@ -132,6 +132,13 @@ export function onPenAway(left: (age: number) => void): () => void {
   return () => window.removeEventListener('hastrok-pen-away', listener);
 }
 
+/** The on-screen keyboard came or went: `shown` is the height of the page above it, CSS px, and 0 without it (Android). */
+export function onKeyboard(changed: (shown: number) => void): () => void {
+  const listener = (e: Event) => changed((e as CustomEvent<number>).detail);
+  window.addEventListener('hastrok-keyboard', listener);
+  return () => window.removeEventListener('hastrok-keyboard', listener);
+}
+
 export const prefs = {
   get: () => invoke<Record<string, unknown>>('prefs_get'),
   set: (changed: Record<string, unknown>) => invoke<void>('prefs_set', { changed }),

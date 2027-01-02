@@ -10,6 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   companion object {
@@ -101,6 +103,17 @@ class MainActivity : TauriActivity() {
         }
       }
       false
+    }
+    // The on-screen keyboard lies over the page, and older web views do not make the page aware of it: the page hears
+    // how much of it, from its top, is above the keyboard (CSS px)
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+      val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      val place = IntArray(2)
+      view.getLocationInWindow(place)
+      val above = minOf(view.height, view.rootView.height - keyboard - place[1])
+      val shown = if (keyboard > 0) (above / view.resources.displayMetrics.density).toInt() else 0
+      webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('hastrok-keyboard', { detail: $shown }))", null)
+      ViewCompat.onApplyWindowInsets(view, insets)
     }
   }
 }

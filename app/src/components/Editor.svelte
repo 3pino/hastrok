@@ -47,7 +47,7 @@
   import { inSight, pick, rightArm, sameChoice, SIZES, under, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, nextColor, savePen } from '../lib/penState';
-  import { isAndroid, memos, onMemoEvents, onPenAway, onPenButton, onPenPress, setBars, watch } from '../lib/native';
+  import { isAndroid, memos, onKeyboard, onMemoEvents, onPenAway, onPenButton, onPenPress, setBars, watch } from '../lib/native';
 
   let {
     id,
@@ -833,10 +833,14 @@
     history();
   }
 
+  /** How much of the page is above the on-screen keyboard, as Android tells; 0 without a keyboard. */
+  let aboveKeyboard = 0;
+
   /** The on-screen keyboard covers the bottom of the screen: the box being typed in is moved above it. */
   function keepInSight() {
     if (!writing || !window.visualViewport || drag) return;
-    const under = field.bottom() + 12 - (window.visualViewport.offsetTop + window.visualViewport.height);
+    const { offsetTop, height } = window.visualViewport;
+    const under = field.bottom() + 12 - Math.min(offsetTop + height, aboveKeyboard || Infinity);
     if (under > 0) look({ ...view, y: view.y - under });
   }
 
@@ -1228,6 +1232,10 @@
     const offButton = onPenButton(penButton);
     const offAway = onPenAway(penAway);
     const offPress = onPenPress(penPressed);
+    const offKeyboard = onKeyboard((shown) => {
+      aboveKeyboard = shown;
+      keepInSight();
+    });
     void watchFile();
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', focus);
@@ -1249,6 +1257,7 @@
       offButton();
       offAway();
       offPress();
+      offKeyboard();
       cancelAnimationFrame(frame);
       observer.disconnect();
       area.removeEventListener('wheel', wheel);
