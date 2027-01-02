@@ -78,7 +78,7 @@
   const ZOOM_STEP = 1.25;
   const SAVE_FAILED = '保存できませんでした';
   const READ_FAILED = '文字にできませんでした';
-  const DOWNLOAD_FAILED = 'ダウンロードできませんでした。インターネットの接続を確認してください';
+  const DOWNLOAD_FAILED = 'ダウンロードできませんでした。接続を確認してください';
   /** CSS px between what is being written and the frame around it. */
   const AROUND = 8;
   /** CSS px; the least height of an open box, which is room to write in. */
@@ -841,7 +841,10 @@
       // Downloaded, or loaded, while the writing goes on
       void recognizer.prepare().then(
         () => (modelThere = true),
-        (error) => console.warn(`[ink] no model: ${error}`),
+        (error) => {
+          console.warn(`[ink] no model: ${error}`);
+          downloaded = 0;
+        },
       );
     }
     const redoable = future;
