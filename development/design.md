@@ -1,6 +1,6 @@
 # 作り
 
-最終更新: v0.0.2-beta.13
+最終更新: v0.0.2
 
 画面（`app/src`）は線を持ち、描きます。本体（`app/src-tauri/src`）はファイルを持ち、保存します。ファイルの形式は [docs/format.md](../docs/format.md) です。
 
