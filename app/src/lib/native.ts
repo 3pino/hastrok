@@ -154,6 +154,8 @@ export const recognizer = {
     })),
   /** A string for each line; `before` is the text they go after. */
   read: (lines: Line[], before: string) => invoke<string[]>('ink_read', { lines, before }),
+  /** How much of the model is downloaded, %; Android does not tell. */
+  onProgress: (progress: (percent: number) => void) => listen<number>('ink-progress', (e) => progress(e.payload)),
 };
 
 export const prefs = {

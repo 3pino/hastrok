@@ -1,5 +1,6 @@
 //! Handwriting to text on Windows: the system's own recogniser, which takes the strokes themselves. Its Japanese one
-//! is an optional part of Windows that comes with the Japanese language.
+//! is an optional part of Windows. Adding that takes an administrator, Windows Update and minutes, so a system without
+//! it reads as Linux does (`ink_ndl`).
 
 use serde_json::Value;
 use tauri::AppHandle;
@@ -11,35 +12,46 @@ use windows::{
 };
 use windows_collections::IIterable;
 
-use crate::ink::{append, Line};
+use crate::{
+    ink::{append, Line},
+    ink_ndl,
+};
 
-/// Nothing is downloaded: the system has it or not.
-pub fn ink_ready(_app: &AppHandle) -> Result<bool, String> {
-    Ok(true)
+/// Whether reading needs no download.
+pub fn ink_ready(app: &AppHandle) -> Result<bool, String> {
+    Ok(system().is_some() || ink_ndl::ink_ready(app)?)
 }
 
-pub async fn ink_prepare(_app: &AppHandle) -> Result<(), String> {
-    Ok(())
+pub async fn ink_prepare(app: &AppHandle) -> Result<(), String> {
+    if system().is_some() {
+        return Ok(());
+    }
+    ink_ndl::ink_prepare(app).await
 }
 
 /// A string for each run of `lines`.
-pub fn ink_read(_app: &AppHandle, lines: Value, _before: String) -> Result<Vec<String>, String> {
+pub fn ink_read(app: &AppHandle, lines: Value, before: String) -> Result<Vec<String>, String> {
+    // Asked each time: the system's may be added while the app runs
+    let Some(recognizer) = system() else {
+        return ink_ndl::ink_read(app, lines, before);
+    };
     let lines: Vec<Line> = serde_json::from_value(lines).map_err(|e| e.to_string())?;
-    read(&lines)
+    lines
+        .iter()
+        .map(|line| read_line(&recognizer, line).map_err(said))
+        .collect()
 }
 
 fn said(error: windows::core::Error) -> String {
     error.to_string()
 }
 
-fn read(lines: &[Line]) -> Result<Vec<String>, String> {
-    let recognizer = japanese()
-        .map_err(said)?
-        .ok_or("Windows has no Japanese handwriting recognizer (Language.Handwriting~~~ja-JP)")?;
-    lines
-        .iter()
-        .map(|line| read_line(&recognizer, line).map_err(said))
-        .collect()
+/// The system's recogniser for Japanese, when it has one that can be used.
+fn system() -> Option<InkRecognizerContainer> {
+    japanese().unwrap_or_else(|error| {
+        eprintln!("no handwriting recognizer of the system: {error}");
+        None
+    })
 }
 
 /// `None` when the system has no recogniser for Japanese.

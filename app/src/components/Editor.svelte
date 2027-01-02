@@ -78,6 +78,7 @@
   const ZOOM_STEP = 1.25;
   const SAVE_FAILED = '保存できませんでした';
   const READ_FAILED = '文字にできませんでした';
+  const DOWNLOAD_FAILED = 'ダウンロードできませんでした。インターネットの接続を確認してください';
   /** CSS px between what is being written and the frame around it. */
   const AROUND = 8;
   /** CSS px; the least height of an open box, which is room to write in. */
@@ -120,6 +121,8 @@
   /** The button that reads handwriting, CSS px on the paper: its right end and its top. */
   let offer = $state.raw<Point | null>(null);
   let busy = $state<'' | 'download' | 'read'>('');
+  /** %, of the model being downloaded; 0 when that is not known. */
+  let downloaded = $state(0);
 
   let area: HTMLDivElement;
   let squares: HTMLCanvasElement;
@@ -261,7 +264,8 @@
     offer =
       f && !drawing && (busy !== '' || inked.unread > 0)
         ? {
-            x: Math.max(130, Math.min(f.right, paper.width - 6)),
+            // The label with the share downloaded is the widest
+            x: Math.max(busy === 'download' ? 180 : 130, Math.min(f.right, paper.width - 6)),
             y: Math.max(TOOLBAR, Math.min(f.bottom + 8, (aboveKeyboard ? aboveKeyboard - rect.top : paper.height) - 40)),
           }
         : null;
@@ -994,7 +998,7 @@
     const strokes = strokesPending().filter((s) => !reading.has(s.id));
     if (strokes.length === 0) return;
     // That of the last attempt
-    if (message === READ_FAILED) message = '';
+    if (message === READ_FAILED || message === DOWNLOAD_FAILED) message = '';
     const lines = splitLines(strokes);
     const letters = lines.flat(2);
     // What is no part of the writing, such as an underline, stays as lines
@@ -1008,7 +1012,8 @@
         .then((read) => takeRead(box, letters, textOf(lines, read)))
         .catch((error) => {
           console.error(`[ink] not read: ${error}`);
-          message = READ_FAILED;
+          message = busy === 'download' ? DOWNLOAD_FAILED : READ_FAILED;
+          downloaded = 0;
         })
         .finally(() => {
           for (const s of letters) reading.delete(s.id);
@@ -1518,6 +1523,7 @@
       keepInSight();
       showPlace();
     });
+    const offProgress = recognizer.onProgress((percent) => (downloaded = percent));
     void watchFile();
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', focus);
@@ -1541,6 +1547,7 @@
       offAway();
       offPress();
       offKeyboard();
+      void offProgress.then((off) => off());
       cancelAnimationFrame(frame);
       observer.disconnect();
       area.removeEventListener('wheel', wheel);
@@ -1655,7 +1662,7 @@
           convert();
         }}
       >
-        {busy === 'download' ? 'ダウンロード中' : busy === 'read' ? '変換中' : '文字にする'}
+        {busy === 'download' ? `ダウンロード中${downloaded ? ` ${downloaded}%` : ''}` : busy === 'read' ? '変換中' : '文字にする'}
       </button>
     {/if}
     {#if menu}
