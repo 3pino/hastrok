@@ -32,6 +32,22 @@ struct Bars {
     dark: Option<bool>,
 }
 
+#[derive(Deserialize)]
+struct Ready {
+    ready: bool,
+}
+
+#[derive(Serialize)]
+struct Writing {
+    lines: String,
+    before: String,
+}
+
+#[derive(Deserialize)]
+struct Read {
+    lines: Vec<String>,
+}
+
 pub fn init() -> TauriPlugin<Wry> {
     Builder::new("device")
         .setup(|app, api| {
@@ -65,6 +81,32 @@ pub fn set_bars(app: &AppHandle, dark: Option<bool>) -> Result<(), String> {
     app.state::<Device<Wry>>()
         .0
         .run_mobile_plugin::<()>("setBars", Bars { dark })
+        .map_err(|e| e.to_string())
+}
+
+/// Whether the model that reads handwriting is on the device.
+pub fn ink_ready(app: &AppHandle) -> Result<bool, String> {
+    app.state::<Device<Wry>>()
+        .0
+        .run_mobile_plugin::<Ready>("inkReady", ())
+        .map(|answer| answer.ready)
+        .map_err(|e| e.to_string())
+}
+
+/// Download that model when it is not there. Waits for the download.
+pub fn ink_prepare(app: &AppHandle) -> Result<(), String> {
+    app.state::<Device<Wry>>()
+        .0
+        .run_mobile_plugin::<()>("inkPrepare", ())
+        .map_err(|e| e.to_string())
+}
+
+/// The letters of each line of writing; `lines` is the JSON `DevicePlugin.kt` describes.
+pub fn ink_read(app: &AppHandle, lines: String, before: String) -> Result<Vec<String>, String> {
+    app.state::<Device<Wry>>()
+        .0
+        .run_mobile_plugin::<Read>("inkRead", Writing { lines, before })
+        .map(|read| read.lines)
         .map_err(|e| e.to_string())
 }
 

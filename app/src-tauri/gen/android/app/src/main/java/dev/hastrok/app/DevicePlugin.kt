@@ -18,10 +18,30 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognition
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModel
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModelIdentifier
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizerOptions
+import com.google.mlkit.vision.digitalink.recognition.Ink
+import com.google.mlkit.vision.digitalink.recognition.RecognitionContext
+import com.google.mlkit.vision.digitalink.recognition.WritingArea
+import org.json.JSONArray
+import org.json.JSONObject
 
 @InvokeArg
 class Bars {
   var dark: Boolean? = null
+}
+
+@InvokeArg
+class Writing {
+  /** JSON: `[{width, height, strokes: [[x, y, ms, ...]]}]`, px from the top left of each line. */
+  lateinit var lines: String
+  var before: String = ""
 }
 
 /** The other side is `android.rs`. */
@@ -74,6 +94,67 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       bars.isAppearanceLightNavigationBars = !dark
       invoke.resolve()
     }
+  }
+
+  private val japanese by lazy {
+    DigitalInkRecognitionModel.builder(DigitalInkRecognitionModelIdentifier.fromLanguageTag("ja")!!).build()
+  }
+  private val recognizer by lazy { DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(japanese).build()) }
+
+  /** Whether the model that reads handwriting is on the device. */
+  @Command
+  fun inkReady(invoke: Invoke) {
+    RemoteModelManager.getInstance().isModelDownloaded(japanese)
+      .addOnSuccessListener { invoke.resolve(JSObject().put("ready", it)) }
+      .addOnFailureListener { invoke.reject(it.toString()) }
+  }
+
+  /** Download the model, about 20 MB, when it is not on the device. */
+  @Command
+  fun inkPrepare(invoke: Invoke) {
+    val models = RemoteModelManager.getInstance()
+    models.isModelDownloaded(japanese)
+      .onSuccessTask { there -> if (there) Tasks.forResult(null) else models.download(japanese, DownloadConditions.Builder().build()) }
+      .addOnSuccessListener { invoke.resolve() }
+      .addOnFailureListener { invoke.reject(it.toString()) }
+  }
+
+  /** One line of writing after another, each with what comes before it. */
+  @Command
+  fun inkRead(invoke: Invoke) {
+    val asked = invoke.parseArgs(Writing::class.java)
+    val lines = JSONArray(asked.lines)
+    var reading: Task<MutableList<String>> = Tasks.forResult(mutableListOf())
+    for (i in 0 until lines.length()) {
+      val line = lines.getJSONObject(i)
+      reading = reading.onSuccessTask { read ->
+        val context = RecognitionContext.builder()
+          .setPreContext((asked.before + read.joinToString("")).takeLast(20))
+          .setWritingArea(WritingArea(line.getDouble("width").toFloat(), line.getDouble("height").toFloat()))
+          .build()
+        recognizer.recognize(inkOf(line), context).onSuccessTask { result ->
+          read.add(result.candidates.firstOrNull()?.text ?: "")
+          Tasks.forResult(read)
+        }
+      }
+    }
+    reading
+      .addOnSuccessListener { invoke.resolve(JSObject().put("lines", JSONArray(it))) }
+      .addOnFailureListener { invoke.reject(it.toString()) }
+  }
+
+  private fun inkOf(line: JSONObject): Ink {
+    val ink = Ink.builder()
+    val strokes = line.getJSONArray("strokes")
+    for (i in 0 until strokes.length()) {
+      val points = strokes.getJSONArray(i)
+      val stroke = Ink.Stroke.builder()
+      for (j in 0 until points.length() step 3) {
+        stroke.addPoint(Ink.Point.create(points.getDouble(j).toFloat(), points.getDouble(j + 1).toFloat(), points.getLong(j + 2)))
+      }
+      ink.addStroke(stroke.build())
+    }
+    return ink.build()
   }
 
   @Command
