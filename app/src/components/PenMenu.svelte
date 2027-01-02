@@ -4,6 +4,7 @@
   import Pen from '@lucide/svelte/icons/pen';
   import { onColor, shown } from '../lib/color';
   import { armPlace, outline, PALETTE, sameChoice, SIZES, STEP, type Arm, type Choice } from '../lib/penMenu';
+  import { FONT, FONT_SIZES } from '../lib/text';
 
   let {
     at,
@@ -11,7 +12,8 @@
     colors,
     color,
     width,
-    erasing,
+    fontSize,
+    mode,
     dark,
     hovered,
     onpick,
@@ -23,7 +25,9 @@
     colors: string[];
     color: string;
     width: number;
-    erasing: boolean;
+    fontSize: number;
+    /** What is done on the paper now: the sizes are of letters in `text`. */
+    mode: 'pen' | 'eraser' | 'text';
     dark: boolean;
     hovered: Choice | null;
     /** Only for the keyboard: a pointer goes through `onpress`. */
@@ -50,16 +54,19 @@
     style:color={choice.kind === 'tool' ? onColor(ink) : null}
     onclick={(e) => e.detail === 0 && onpick(choice)}
   >
-    {#if choice.kind === 'size'}
+    {#if choice.kind === 'size' && mode === 'text'}
+      <!-- Smaller than the letters they stand for, which would not fit -->
+      <span class="letter" style:font-family={FONT} style:font-size="{[13, 18, 25][choice.index]}px" style:color={ink}>あ</span>
+    {:else if choice.kind === 'size'}
       <span class="dot" style:width="{SIZES[choice.index].dot * 2}px" style:background={ink}></span>
     {:else if choice.kind === 'color'}
       <span class="dot" style:width="24px" style:background={shown(colors[choice.index], dark)}></span>
     {:else if choice.kind === 'palette'}
       <PaletteIcon size={28} strokeWidth={1.6} />
-    {:else if erasing}
-      <Pen size={24} />
-    {:else}
+    {:else if mode === 'pen'}
       <Eraser size={24} />
+    {:else}
+      <Pen size={24} />
     {/if}
   </button>
 {/snippet}
@@ -77,14 +84,18 @@
 >
   <svg width="1" height="1" aria-hidden="true"><path d={outline(arm)} /></svg>
   {#each SIZES as size, index (size.value)}
-    {@render item({ kind: 'size', index }, 0, -(index + 1) * STEP, size.name, !erasing && width === size.value)}
+    {#if mode === 'text'}
+      {@render item({ kind: 'size', index }, 0, -(index + 1) * STEP, FONT_SIZES[index].name, fontSize === FONT_SIZES[index].value)}
+    {:else}
+      {@render item({ kind: 'size', index }, 0, -(index + 1) * STEP, size.name, mode === 'pen' && width === size.value)}
+    {/if}
   {/each}
   {#each colors as value, index (index)}
     {const place = $derived(armPlace(index, arm))}
-    {@render item({ kind: 'color', index }, place.x, place.y, nameOf(value), !erasing && color === value)}
+    {@render item({ kind: 'color', index }, place.x, place.y, nameOf(value), mode !== 'eraser' && color === value)}
   {/each}
   {@render item({ kind: 'palette' }, palette.x, palette.y, '色を編集', false)}
-  {@render item({ kind: 'tool' }, 0, 0, erasing ? 'ペン' : '消しゴム', false)} <!-- check-typos:ignore (the eraser) -->
+  {@render item({ kind: 'tool' }, 0, 0, mode === 'pen' ? '消しゴム' : 'ペン', false)} <!-- check-typos:ignore (the eraser) -->
 </div>
 
 <style>

@@ -1,11 +1,12 @@
 import { isHex, renewed, type Lch } from './color';
 import { PALETTE, SIZES } from './penMenu';
 import { keptPrefs, type Kept, type Store } from './prefs';
+import { FONT_SIZES } from './text';
 
 /** Keyed by `#rrggbb`. */
 export type Made = Record<string, Lch>;
 
-export type Pen = { colors: string[]; color: string; width: number; oklch: Made };
+export type Pen = { colors: string[]; color: string; width: number; fontSize: number; oklch: Made };
 
 const FIRST: string[] = PALETTE.slice(0, 3).map((c) => c.value);
 
@@ -35,12 +36,13 @@ export function loadPen(store: Store = keptPrefs): Pen {
     colors,
     color: colors.includes(color) ? color : colors[0],
     width: SIZES.some((s) => s.value === saved.width) ? (saved.width as number) : SIZES[1].value,
+    fontSize: FONT_SIZES.some((s) => s.value === saved.fontSize) ? (saved.fontSize as number) : FONT_SIZES[1].value,
     oklch: madeOf(saved.oklch, colors),
   };
 }
 
-export function savePen({ colors, color, width, oklch }: Pen, store: Store = keptPrefs): void {
-  const part: Kept = { colors, color, width };
+export function savePen({ colors, color, width, fontSize, oklch }: Pen, store: Store = keptPrefs): void {
+  const part: Kept = { colors, color, width, fontSize };
   const saved = store.read();
   // No empty entry is added to the settings file before a colour is made
   const made = madeOf(oklch, colors);

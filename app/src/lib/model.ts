@@ -1,3 +1,5 @@
+import { textBounds } from './text';
+
 /** A handwritten line in world coordinates (CSS px at 100 %). */
 export type Stroke = {
   id: string;
@@ -11,12 +13,32 @@ export type Stroke = {
   source?: object;
 };
 
+/** A typed text. `x` and `y` are its top left corner, and `width` is where its lines wrap. World px. */
+export type TextBox = {
+  id: string;
+  color: string;
+  /** When it was made, ms since 1970. */
+  time: number;
+  x: number;
+  y: number;
+  width: number;
+  /** The font size. */
+  size: number;
+  text: string;
+  source?: object;
+};
+
+/** What is on the paper: later ones are above. */
+export type Item = Stroke | TextBox;
+
+export const isText = (item: Item): item is TextBox => 'text' in item;
+
 export const STRIDE = 4;
 
 export type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
-/** `before` is the id of the line right above; `null` for the top one. */
-export type Placed = { stroke: Stroke; before: string | null };
+/** `before` is the id of the item right above; `null` for the top one. */
+export type Placed = { item: Item; before: string | null };
 
 export type Change = { add: Placed[]; remove: Placed[] };
 
@@ -29,12 +51,9 @@ export function pointCount(s: Stroke): number {
   return s.points.length / STRIDE;
 }
 
-const boxes = new WeakMap<Stroke, Box>();
+const boxes = new WeakMap<Item, Box>();
 
-/** The area a line covers, its width included. A line is never changed after it is made, so this is cached. */
-export function bounds(s: Stroke): Box {
-  const cached = boxes.get(s);
-  if (cached) return cached;
+function strokeBounds(s: Stroke): Box {
   const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   const r = s.width / 2;
   for (let i = 0; i < s.points.length; i += STRIDE) {
@@ -43,7 +62,18 @@ export function bounds(s: Stroke): Box {
     box.maxX = Math.max(box.maxX, s.points[i] + r);
     box.maxY = Math.max(box.maxY, s.points[i + 1] + r);
   }
-  boxes.set(s, box);
+  return box;
+}
+
+/**
+ * The area an item covers, a line's width included; a text's needs the page to measure it. An item is never changed
+ * after it is made, so this is cached.
+ */
+export function bounds(item: Item): Box {
+  const cached = boxes.get(item);
+  if (cached) return cached;
+  const box = isText(item) ? textBounds(item) : strokeBounds(item);
+  boxes.set(item, box);
   return box;
 }
 
@@ -84,11 +114,13 @@ function segmentDistance(px: number, py: number, ax: number, ay: number, bx: num
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
-export function hits(s: Stroke, x: number, y: number, radius: number): boolean {
-  const reach = radius + s.width / 2;
+/** A text is hit anywhere on the area it covers. */
+export function hits(s: Item, x: number, y: number, radius: number): boolean {
   if (!overlaps(bounds(s), { minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius })) {
     return false;
   }
+  if (isText(s)) return true;
+  const reach = radius + s.width / 2;
   const p = s.points;
   if (p.length === STRIDE) return Math.hypot(x - p[0], y - p[1]) <= reach;
   for (let i = STRIDE; i < p.length; i += STRIDE) {
@@ -97,38 +129,38 @@ export function hits(s: Stroke, x: number, y: number, radius: number): boolean {
   return false;
 }
 
-export function removal(strokes: Stroke[], removed: Set<Stroke>): Placed[] {
+export function removal(items: Item[], removed: Set<Item>): Placed[] {
   const placed: Placed[] = [];
-  for (let i = 0; i < strokes.length; i++) {
-    if (removed.has(strokes[i])) placed.push({ stroke: strokes[i], before: strokes[i + 1]?.id ?? null });
+  for (let i = 0; i < items.length; i++) {
+    if (removed.has(items[i])) placed.push({ item: items[i], before: items[i + 1]?.id ?? null });
   }
   return placed;
 }
 
-/** Removed lines go back from the last one, so that each finds its place. */
+/** Removed items go back from the last one, so that each finds its place. */
 export function invert(change: Change): Change {
   return { add: [...change.remove].reverse(), remove: change.add };
 }
 
 /**
- * Removals first; then each added line goes right below its `before`, or on top, and one that is there already
+ * Removals first; then each added item goes right below its `before`, or on top, and one that is there already
  * is replaced. The file is changed in the same way (src-tauri/src/document.rs).
  */
-export function applyChange(strokes: Stroke[], change: Change): Stroke[] {
-  const gone = new Set(change.remove.map((p) => p.stroke.id));
-  const result = gone.size > 0 ? strokes.filter((s) => !gone.has(s.id)) : strokes.slice();
+export function applyChange(items: Item[], change: Change): Item[] {
+  const gone = new Set(change.remove.map((p) => p.item.id));
+  const result = gone.size > 0 ? items.filter((s) => !gone.has(s.id)) : items.slice();
   if (change.add.length === 0) return result;
   const present = new Set(result.map((s) => s.id));
-  for (const { stroke, before } of change.add) {
-    const at = present.has(stroke.id) ? result.findIndex((s) => s.id === stroke.id) : -1;
+  for (const { item, before } of change.add) {
+    const at = present.has(item.id) ? result.findIndex((s) => s.id === item.id) : -1;
     if (at >= 0) {
-      result[at] = stroke;
+      result[at] = item;
       continue;
     }
     const above = before !== null && present.has(before) ? result.findIndex((s) => s.id === before) : -1;
-    if (above >= 0) result.splice(above, 0, stroke);
-    else result.push(stroke);
-    present.add(stroke.id);
+    if (above >= 0) result.splice(above, 0, item);
+    else result.push(item);
+    present.add(item.id);
   }
   return result;
 }
