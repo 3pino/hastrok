@@ -4,8 +4,8 @@ mod document;
 mod files;
 #[cfg(desktop)]
 mod ink;
-#[cfg(target_os = "linux")]
-mod ink_linux;
+#[cfg(any(target_os = "linux", windows))]
+mod ink_ndl;
 #[cfg(windows)]
 mod ink_windows;
 #[cfg(windows)]
@@ -33,7 +33,7 @@ use tauri_plugin_diag::{DiagConfig, DiagExt};
 #[cfg(target_os = "android")]
 use android as recognizer;
 #[cfg(target_os = "linux")]
-use ink_linux as recognizer;
+use ink_ndl as recognizer;
 #[cfg(windows)]
 use ink_windows as recognizer;
 use memos::{Event, Store};
@@ -97,7 +97,7 @@ fn cache(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.state::<Home>().0.cache_dir())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn models(app: &AppHandle) -> PathBuf {
     app.state::<Home>().0.models_dir()
 }

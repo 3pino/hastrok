@@ -6,7 +6,6 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 pub struct Line {
     /// px; no less than the size of a character. The system's recogniser on Windows does without it
-    #[cfg_attr(windows, allow(dead_code))]
     pub height: f64,
     /// x, y and ms of each point, px from the top left of the run
     strokes: Vec<Vec<f64>>,

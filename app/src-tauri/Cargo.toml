@@ -60,6 +60,8 @@ windows = { version = "0.62", features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 # The GTK that Tauri already uses, to get every motion event of the pen
 gtk = "0.19"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 # Handwriting to text: running the recogniser of NDLOCR-Lite, and downloading it (reqwest and rustls as the updater
 # has them)
 tract-onnx = "0.23"

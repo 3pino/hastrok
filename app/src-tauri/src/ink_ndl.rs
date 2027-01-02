@@ -1,16 +1,18 @@
-//! Handwriting to text on Linux: the line recogniser of NDLOCR-Lite (National Diet Library, CC BY 4.0), which reads a
-//! picture of a line, run by tract. Its files are downloaded when first needed.
+//! Handwriting to text on Linux, and on a Windows without a Japanese recogniser of its own: the line recogniser of
+//! NDLOCR-Lite (National Diet Library, CC BY 4.0), which reads a picture of a line, run by tract. Its files are
+//! downloaded when first needed.
 
 use std::{
     fmt::Display,
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use tauri_kit::app_paths;
 use tract_onnx::prelude::*;
 
@@ -82,28 +84,49 @@ pub fn ink_ready(app: &AppHandle) -> Result<bool, String> {
 pub async fn ink_prepare(app: &AppHandle) -> Result<(), String> {
     let folder = folder(app);
     app_paths::fs::ensure_dir(&folder).map_err(said)?;
-    for file in [MODEL, LETTERS] {
-        if !file.at(&folder).is_file() {
-            download(&file, &folder).await?;
-        }
+    if !MODEL.at(&folder).is_file() {
+        // Nearly all of what is downloaded, so its share is told as that of the whole
+        download(&MODEL, &folder, |percent| {
+            let _ = app.emit("ink-progress", percent);
+        })
+        .await?;
+    }
+    if !LETTERS.at(&folder).is_file() {
+        download(&LETTERS, &folder, |_| {}).await?;
     }
     tauri::async_runtime::spawn_blocking(move || reader(&folder).map(drop))
         .await
         .map_err(said)?
 }
 
-async fn download(file: &File, folder: &Path) -> Result<(), String> {
+async fn download(file: &File, folder: &Path, told: impl Fn(u64)) -> Result<(), String> {
     // As the app's update does it; an error only says that there is one already. rustls advises the other provider,
     // which would add a second one to the build
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let bytes = reqwest::get(format!("{SOURCE}/{}", file.path))
+    // Without these a network that answers nothing would leave the button waiting for ever
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(60))
+        .build()
+        .map_err(said)?;
+    let mut response = client
+        .get(format!("{SOURCE}/{}", file.path))
+        .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(said)?
-        .bytes()
-        .await
         .map_err(said)?;
+    let size = response.content_length().filter(|size| *size > 0);
+    let mut bytes = Vec::new();
+    let mut percent = 0;
+    while let Some(chunk) = response.chunk().await.map_err(said)? {
+        bytes.extend_from_slice(&chunk);
+        let now = size.map_or(0, |size| bytes.len() as u64 * 100 / size);
+        if now > percent {
+            percent = now;
+            told(percent);
+        }
+    }
     let found: String = Sha256::digest(&bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
