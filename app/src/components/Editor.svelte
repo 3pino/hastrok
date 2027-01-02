@@ -1000,6 +1000,8 @@
   function convert() {
     const strokes = strokesPending().filter((s) => !reading.has(s.id));
     if (strokes.length === 0) return;
+    // That of the last attempt
+    if (message === READ_FAILED) message = '';
     const lines = splitLines(strokes);
     const letters = lines.flat(2);
     // What is no part of the writing, such as an underline, stays as lines
@@ -1063,7 +1065,6 @@
     // Erased or undone meanwhile: what was read is no longer on the paper
     if (strokes.length < letters.length) return;
     if (!text) throw new Error('nothing read');
-    if (message === READ_FAILED) message = '';
     if (carried?.item.id === box.id) drop();
     const open = writing?.item.id === box.id;
     if (open) checkpoint();
