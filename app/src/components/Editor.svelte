@@ -31,6 +31,9 @@
     newId,
     pointCount,
     removal,
+    STRIDE,
+    union,
+    type Box,
     type Change,
     type Item,
     type Placed,
@@ -44,11 +47,12 @@
   import { LinePicture, type Camera } from '../lib/picture';
   import { onColor, shown, type Lch } from '../lib/color';
   import { drawGrid } from '../lib/grid';
+  import { inkOf, joined, splitLines, type Line } from '../lib/ink';
   import { loadPaper, paperOf, savePaper, type PaperId } from '../lib/paper';
   import { inSight, pick, rightArm, sameChoice, SIZES, under, type Choice } from '../lib/penMenu';
   import { LATEST, signalled } from '../lib/penSignal';
   import { loadPen, nextColor, savePen } from '../lib/penState';
-  import { isAndroid, memos, onKeyboard, onMemoEvents, onPenAway, onPenButton, onPenPress, setBars, watch } from '../lib/native';
+  import { isAndroid, memos, onKeyboard, onMemoEvents, onPenAway, onPenButton, onPenPress, recognizer, setBars, watch } from '../lib/native';
 
   let {
     id,
@@ -73,6 +77,11 @@
   const TOOLBAR = 52;
   const ZOOM_STEP = 1.25;
   const SAVE_FAILED = '保存できませんでした';
+  const READ_FAILED = '文字にできませんでした';
+  /** CSS px between what is being written and the frame around it. */
+  const AROUND = 8;
+  /** CSS px; the least height of an open box, which is room to write in. */
+  const BOX_HEIGHT = 120;
   /** px a finger may move and still have tapped; the pen is steadier. */
   const FINGER_TAP = 8;
   const PEN_TAP = 4;
@@ -108,6 +117,9 @@
   let canUndo = $state(false);
   let canRedo = $state(false);
   let message = $state('');
+  /** The button that reads handwriting, CSS px on the paper: its right end and its top. */
+  let offer = $state.raw<Point | null>(null);
+  let busy = $state<'' | 'download' | 'read'>('');
 
   let area: HTMLDivElement;
   let squares: HTMLCanvasElement;
@@ -137,8 +149,10 @@
         from: Point;
         /** It has moved too far to be a tap. */
         far: boolean;
-        /** In `text`, what a tap does instead of leaving a dot. */
-        tap: { mouse: boolean; inside: boolean } | null;
+        /** In `text`: a tap may open a box or the keyboard instead of leaving a dot. */
+        tap: { mouse: boolean; inside: boolean; empty: boolean } | null;
+        /** The area the stroke covers, for the frame around what is written. */
+        area: Box;
       }
     | { kind: 'erase'; pointer: number; removed: Placed[] }
     | { kind: 'pan'; pointer: number; last: Point }
@@ -155,6 +169,22 @@
   let poke: { pointer: number; from: Point; item: TextBox | null; inside: boolean; far: boolean } | null = null;
   /** The id of the text that the picture leaves out, being typed or carried. */
   let hidden: string | null = null;
+
+  /** Handwriting is turned into letters on the device. */
+  const recognizes = isAndroid;
+  /** Strokes written in `text` that are to become letters. Kept after that, so that undo brings them back as such. */
+  const pending = new Set<string>();
+  /** Those being read now. */
+  const reading = new Set<string>();
+  /** The area of the pending strokes on the paper, and how many are not being read. */
+  let inked: { area: Box | null; unread: number } = { area: null, unread: 0 };
+  /** One reading after another, in the order asked for. */
+  let conversions: Promise<unknown> = Promise.resolve();
+  /** The model that reads is on the device. */
+  let modelThere = false;
+  let destroyed = false;
+  /** The frame last shown around the stroke being drawn, world px. */
+  let framed: Box | null = null;
 
   /** A touch of the pen, to take back what it did when its button turns out to have been held. */
   type Touch = {
@@ -192,8 +222,61 @@
 
   const drawn = () => (hidden === null ? items : items.filter((i) => i.id !== hidden));
 
+  const strokesPending = () => items.filter((i): i is Stroke => !isText(i) && pending.has(i.id));
+
+  function reckon() {
+    const strokes = pending.size > 0 ? strokesPending() : [];
+    inked = {
+      area: strokes.length > 0 ? strokes.map(bounds).reduce(union) : null,
+      unread: strokes.filter((s) => !reading.has(s.id)).length,
+    };
+  }
+
+  /** The place being written in `text`: the open box and the handwriting, world px; with `live`, being drawn. */
+  function placeArea(live?: Box): Box | null {
+    if (tool !== 'text') return null;
+    let area = inked.area;
+    if (writing) {
+      const { x, y, width } = writing.item;
+      const bottom = Math.max(textBounds(writing.item).maxY, y + BOX_HEIGHT / view.scale);
+      const box = { minX: x, minY: y, maxX: x + width, maxY: bottom };
+      area = area ? union(area, box) : box;
+    }
+    if (live) area = area ? union(area, live) : live;
+    return area;
+  }
+
+  /** CSS px on the paper, the room around it included. */
+  const framing = (area: Box) => ({
+    left: area.minX * view.scale + view.x - AROUND,
+    top: area.minY * view.scale + view.y - AROUND,
+    right: area.maxX * view.scale + view.x + AROUND,
+    bottom: area.maxY * view.scale + view.y + AROUND,
+  });
+
+  /** The frame around the place, and the button below it. */
+  function showPlace() {
+    const drawing = drag?.kind === 'draw' ? drag : null;
+    const area = placeArea(drawing?.tap && drawing.far ? drawing.area : undefined);
+    const f = area && framing(area);
+    field.around(f && { left: f.left, top: f.top, width: f.right - f.left, height: f.bottom - f.top });
+    offer =
+      f && !drawing && (busy !== '' || inked.unread > 0)
+        ? {
+            x: Math.max(130, Math.min(f.right, paper.width - 6)),
+            y: Math.max(TOOLBAR, Math.min(f.bottom + 8, (aboveKeyboard ? aboveKeyboard - rect.top : paper.height) - 40)),
+          }
+        : null;
+  }
+
+  function hint() {
+    if (!recognizes) return 'タップして入力';
+    return inked.area || drag?.kind === 'draw' ? '' : 'ペンで書くか、タップして入力';
+  }
+
   function placeText() {
-    if (writing) field.place(writing.item, view, shown(writing.item.color, ground.dark));
+    if (writing) field.place(writing.item, view, shown(writing.item.color, ground.dark), hint());
+    showPlace();
   }
 
   function compose() {
@@ -259,6 +342,7 @@
     const appended = change.remove.length === 0 && change.add.every((p) => p.before === null);
     const changed = [...change.remove, ...change.add].map((p) => p.item).filter((i) => i.id !== hidden);
     picture.update(drawn(), changed, appended);
+    reckon();
     compose();
     schedule();
   }
@@ -299,24 +383,42 @@
     else send(change);
   }
 
-  function undo() {
-    commitText();
+  /** Before undoing or redoing. Handwriting waiting to be read keeps its box open. */
+  function settle() {
+    if (inked.area) checkpoint();
+    else commitText();
     release();
+  }
+
+  /** The open box takes what undoing or redoing made of its text. */
+  function follow(change: Change) {
+    if (!writing) return;
+    const { id } = writing.item;
+    if (![...change.remove, ...change.add].some((p) => p.item.id === id)) return;
+    const now = (items.find((i) => i.id === id) as TextBox | undefined) ?? null;
+    writing = { item: now ?? { ...writing.item, text: '' }, original: now, before: writing.before };
+    field.fill(writing.item.text);
+    placeText();
+  }
+
+  function undo() {
+    settle();
     const change = past.pop();
     if (!change) return;
     const back = invert(change);
     apply(back);
+    follow(back);
     future.push(change);
     history();
     send(back);
   }
 
   function redo() {
-    commitText();
-    release();
+    settle();
     const change = future.pop();
     if (!change) return;
     apply(change);
+    follow(change);
     past.push(change);
     history();
     send(change);
@@ -415,6 +517,7 @@
       changed.filter((i) => i.id !== hidden),
       false,
     );
+    reckon();
     // A text changed or removed elsewhere while it is open: that version is kept, and the box closed
     if (changed.some((i) => i.id === writing?.item.id)) {
       writing = null;
@@ -471,6 +574,8 @@
     if (closing) return;
     closing = true;
     commitText();
+    // Not while the model is still being downloaded: the lines stay as they are then
+    if (modelThere) await conversions;
     const path = await saved(memos.close);
     if (unsent.length > 0) {
       // These are only here, so leaving would lose them. With the others, what was taken is in the journal
@@ -485,6 +590,7 @@
   /** Hands every line to the core; throws when it cannot, as the app must not quit then. */
   export async function hold() {
     commitText();
+    if (modelThere) await conversions;
     await saved(memos.flush);
     if (unsent.length > 0) throw new Error('lines not saved');
   }
@@ -505,7 +611,7 @@
   function erase(at: Point[]): Placed[] {
     const radius = ERASER_RADIUS / view.scale;
     const world = at.map((p) => toWorld(view, p));
-    const hit = new Set(items.filter((s) => world.some((p) => hits(s, p.x, p.y, radius))));
+    const hit = new Set(items.filter((s) => s.id !== writing?.item.id && world.some((p) => hits(s, p.x, p.y, radius))));
     if (hit.size === 0) return [];
     const removed = removal(items, hit);
     apply({ add: [], remove: removed });
@@ -541,7 +647,7 @@
         beforeTouch = view;
         poke =
           tool === 'text' && !penNear
-            ? { pointer: e.pointerId, from: at, item: textAt(at), inside: inBox(at), far: false }
+            ? { pointer: e.pointerId, from: at, item: textAt(at), inside: inPlace(at), far: false }
             : null;
       } else {
         // Two fingers move the page
@@ -571,29 +677,55 @@
     } else if (e.button === 1 || tool === 'move') {
       drag = { kind: 'pan', pointer: e.pointerId, last: at };
     } else if (tool === 'eraser' || eraserEnd) {
-      commitText();
+      // The other end of the pen, over handwriting waiting to be read, leaves the box open
+      if (inked.area) checkpoint();
+      else commitText();
       drag = { kind: 'erase', pointer: e.pointerId, removed: erase([at]) };
     } else if (e.button === 0) {
       const mouse = e.pointerType === 'mouse';
       let tap = null;
       if (tool === 'text') {
-        const inside = inBox(at);
-        const item = inside ? null : textAt(at);
+        const inside = inPlace(at);
+        const item = inside || inked.area ? null : textAt(at);
         if (item) {
           drag = { kind: 'box', pointer: e.pointerId, item, from: at, mouse };
           return;
         }
-        tap = { mouse, inside };
-        // Writing elsewhere closes the box
-        if (!inside) commitText();
+        // Writing elsewhere closes the box, unless there is handwriting waiting to be read into it
+        if (!inside && !inked.area) commitText();
+        else checkpoint();
+        tap = { mouse, inside, empty: !writing && !inked.area };
       }
       const stroke: Stroke = { id: newId(), color, width, time: Date.now(), points: [] };
       addPoint(stroke, e, e.timeStamp);
-      drag = { kind: 'draw', pointer: e.pointerId, stroke, start: e.timeStamp, from: at, far: false, tap };
+      const nowhere = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+      const area = grown(nowhere, stroke, 0);
+      drag = { kind: 'draw', pointer: e.pointerId, stroke, start: e.timeStamp, from: at, far: false, tap, area };
       const ctx = context(live);
       setView(ctx, view, dpr);
       drawSegments(ctx, stroke, 0, ground.dark);
+      framed = null;
+      // The hint in the box and the button would be in the way of the stroke
+      if (tool === 'text') placeText();
     }
+  }
+
+  /** `area` with the points of `stroke` from the `from`th on. */
+  function grown(area: Box, stroke: Stroke, from: number): Box {
+    const around = stroke.width / 2;
+    for (let i = from * STRIDE; i < stroke.points.length; i += STRIDE) {
+      const [x, y] = [stroke.points[i], stroke.points[i + 1]];
+      area = union(area, { minX: x - around, minY: y - around, maxX: x + around, maxY: y + around });
+    }
+    return area;
+  }
+
+  /** The frame follows the stroke out of it. */
+  function frameStroke(area: Box) {
+    const f = framed;
+    if (f && area.minX >= f.minX && area.minY >= f.minY && area.maxX <= f.maxX && area.maxY <= f.maxY) return;
+    framed = placeArea(area);
+    showPlace();
   }
 
   function move(e: PointerEvent) {
@@ -644,6 +776,8 @@
       const ctx = context(live);
       setView(ctx, view, dpr);
       drawSegments(ctx, drag.stroke, from, ground.dark);
+      drag.area = grown(drag.area, drag.stroke, from);
+      if (drag.tap && drag.far) frameStroke(drag.area);
     } else if (drag.kind === 'erase') {
       drag.removed.push(...erase(events.map(position)));
     } else {
@@ -694,11 +828,24 @@
       else openText(done.item, true, done.mouse);
       return;
     }
-    // A tap in `text` opens a box, or brings up the keyboard in the open one, and leaves no dot
-    if (done.kind === 'draw' && done.tap && !done.far && (!done.tap.inside || done.tap.mouse)) {
-      clear(context(live));
-      tapText(done.from, done.tap.inside, null, done.tap.mouse);
-      return;
+    if (done.kind === 'draw' && done.tap) {
+      const { mouse, inside, empty } = done.tap;
+      // A tap on nothing opens a box, and one of the mouse in the open box brings up the keyboard; else it is a dot
+      if (!done.far && (empty || (mouse && inside && writing))) {
+        clear(context(live));
+        tapText(done.from, inside, null, mouse);
+        return;
+      }
+      if (recognizes) {
+        pending.add(done.stroke.id);
+        // Downloaded while the writing goes on
+        if (!modelThere) {
+          void recognizer.prepare().then(
+            () => (modelThere = true),
+            (error) => console.warn(`[ink] no model: ${error}`),
+          );
+        }
+      }
     }
     const redoable = future;
     const change = finish(done, isAndroid && touched ? touched.downAt + LATEST : 0);
@@ -734,14 +881,12 @@
     return null;
   }
 
-  /** In the frame of the box being typed in. */
-  function inBox(at: Point): boolean {
-    if (!writing) return false;
-    const p = toWorld(view, at);
-    const around = 8 / view.scale;
-    const { x, y, width } = writing.item;
-    const bottom = textBounds(writing.item).maxY;
-    return p.x >= x - around && p.x <= x + width + around && p.y >= y - around && p.y <= bottom + around;
+  /** In the frame of the place being written. */
+  function inPlace(at: Point): boolean {
+    const area = placeArea();
+    if (!area) return false;
+    const f = framing(area);
+    return at.x >= f.left && at.x <= f.right && at.y >= f.top && at.y <= f.bottom;
   }
 
   /** Open a box to type in. `soft` brings up the on-screen keyboard: not for the pen. */
@@ -778,11 +923,14 @@
 
   function tapText(at: Point, inside: boolean, item: TextBox | null, soft: boolean) {
     if (inside) {
-      if (soft) {
+      if (soft && writing) {
         field.focus(true);
         keepInSight();
       }
-    } else if (item) openText(item, true, soft);
+      return;
+    }
+    leaveInk();
+    if (item) openText(item, true, soft);
     else newText(at, soft);
   }
 
@@ -828,10 +976,120 @@
     writing = null;
     field.hide();
     hide(null);
+    record(original, final, before);
+  }
+
+  /** One to take back: what an open box was and what it has become. */
+  function record(original: TextBox | null, final: TextBox | null, before: string | null) {
     if (original ? final && same(original, final) : !final) return;
     past.push({ remove: original ? [{ item: original, before }] : [], add: final ? [{ item: final, before }] : [] });
     future = [];
     history();
+  }
+
+  /** What was typed so far is taken back apart from what comes after it. */
+  function checkpoint() {
+    if (!writing) return;
+    const { item, original, before } = writing;
+    const now = (items.find((i) => i.id === item.id) as TextBox | undefined) ?? null;
+    record(original, now, before);
+    writing = { item, original: now, before };
+  }
+
+  /** Turns the handwriting not yet read into letters: of the open box, or of a new one where it is. */
+  function convert() {
+    const strokes = strokesPending().filter((s) => !reading.has(s.id));
+    if (strokes.length === 0) return;
+    const lines = splitLines(strokes);
+    const letters = lines.flat();
+    // What is no part of the writing, such as an underline, stays as lines
+    for (const s of strokes) if (!letters.includes(s)) pending.delete(s.id);
+    if (letters.length > 0) {
+      for (const s of letters) reading.add(s.id);
+      const box = writing ? { ...writing.item, text: field.value() } : boxFor(strokes, letters);
+      const ink = inkOf(strokes, lines);
+      conversions = conversions
+        .then(() => readInk(ink, box.text))
+        .then((read) => takeRead(box, letters, read))
+        .catch((error) => {
+          console.error(`[ink] not read: ${error}`);
+          message = READ_FAILED;
+        })
+        .finally(() => {
+          for (const s of letters) reading.delete(s.id);
+          busy = '';
+          if (destroyed) return;
+          reckon();
+          placeText();
+        });
+    }
+    reckon();
+    placeText();
+  }
+
+  /** The box for handwriting that has none: at its top left, wrapping near the right edge of the screen. */
+  function boxFor(strokes: Stroke[], letters: Stroke[]): TextBox {
+    const area = letters.map(bounds).reduce(union);
+    const room = paper.width - (area.minX * view.scale + view.x) - 12;
+    return {
+      id: newId(),
+      color: strokes[strokes.length - 1].color,
+      time: Date.now(),
+      x: round.position(area.minX),
+      y: round.position(area.minY),
+      width: round.position(Math.max(area.maxX - area.minX, Math.max(240, room) / view.scale)),
+      size: fontSize,
+      text: '',
+    };
+  }
+
+  async function readInk(lines: Line[], before: string): Promise<string[]> {
+    if (!modelThere) {
+      busy = 'download';
+      showPlace();
+      await recognizer.prepare();
+      modelThere = true;
+    }
+    busy = 'read';
+    showPlace();
+    return recognizer.read(lines, before);
+  }
+
+  /** Put what was read of `letters` into `box`, and take the lines off the paper: one change to take back. */
+  function takeRead(box: TextBox, letters: Stroke[], read: string[]) {
+    if (destroyed) return;
+    const ids = new Set(letters.map((s) => s.id));
+    const strokes = items.filter((i) => ids.has(i.id));
+    // Erased or undone meanwhile: what was read is no longer on the paper
+    if (strokes.length < letters.length) return;
+    const text = read.filter(Boolean).join('\n');
+    if (!text) throw new Error('nothing read');
+    if (message === READ_FAILED) message = '';
+    if (carried?.item.id === box.id) drop();
+    const open = writing?.item.id === box.id;
+    if (open) checkpoint();
+    const saved = (items.find((i) => i.id === box.id) as TextBox | undefined) ?? null;
+    const current = open ? { ...writing!.item, text: field.value() } : (saved ?? box);
+    const ink = strokes.map(bounds).reduce(union);
+    const below = { top: ink.minY, bottom: textBounds(current).maxY, size: current.size };
+    const next = { ...current, text: joined(current.text, text, below) };
+    const gone = new Set<Item>(strokes);
+    if (saved) gone.add(saved);
+    const change = { remove: removal(items, gone), add: [{ item: next, before: null }] };
+    apply(change);
+    remember(change);
+    if (open) {
+      writing = { item: next, original: next, before: null };
+      field.fill(next.text);
+      placeText();
+    } else if (tool === 'text' && !writing && !drag && !carried && !poke) openText(next, true, false);
+  }
+
+  /** The place is left: its handwriting is read, and what cannot be stays as lines. */
+  function leaveInk() {
+    convert();
+    pending.clear();
+    reckon();
   }
 
   /** How much of the page is above the on-screen keyboard, as Android tells; 0 without a keyboard. */
@@ -941,8 +1199,11 @@
   const keep = () => savePen({ colors, color, width, fontSize, oklch });
 
   function setTool(next: Tool) {
+    // Leaving `text` to write or erase turns the handwriting into letters; `move` is only on the way
+    if (next === 'pen' || next === 'eraser') leaveInk();
     if (next !== 'text') commitText();
     tool = next;
+    showPlace();
   }
 
   /** What the pen or the eraser in the popup or on the button turns the tool into. */
@@ -953,8 +1214,9 @@
     if (tool === 'text') setTool('pen');
     else {
       tool = 'text';
-      // A box at once, so that there is a place to type in
-      newText(freeSpot(), false);
+      // A box at once, so that there is a place to type in; not apart from handwriting that is waiting
+      if (inked.area) showPlace();
+      else newText(freeSpot(), false);
     }
   }
 
@@ -1189,8 +1451,10 @@
 
   function toggleMove() {
     closeMenus();
-    if (tool === 'move') tool = beforeMove;
-    else {
+    if (tool === 'move') {
+      tool = beforeMove;
+      showPlace();
+    } else {
       beforeMove = tool;
       setTool('move');
     }
@@ -1235,6 +1499,12 @@
     // Fires once right away, which sizes the canvases and draws the memo
     const observer = new ResizeObserver(resize);
     observer.observe(area);
+    if (recognizes) {
+      void recognizer.ready().then(
+        (ready) => (modelThere ||= ready),
+        (error) => console.warn(`[ink] no model: ${error}`),
+      );
+    }
     rect = area.getBoundingClientRect();
     area.addEventListener('wheel', wheel, { passive: false });
     const visibility = () => {
@@ -1255,6 +1525,7 @@
     const offKeyboard = onKeyboard((shown) => {
       aboveKeyboard = shown;
       keepInSight();
+      showPlace();
     });
     void watchFile();
     document.addEventListener('visibilitychange', visibility);
@@ -1271,6 +1542,7 @@
       saved: (memo) => memo === id && message === SAVE_FAILED && (message = ''),
     });
     return () => {
+      destroyed = true;
       release();
       setBars(null);
       clearTimeout(takenTimer);
@@ -1378,6 +1650,23 @@
         {/if}
       </IconButton>
     </div>
+    {#if offer}
+      <button
+        type="button"
+        class="convert"
+        style:left="{offer.x}px"
+        style:top="{offer.y}px"
+        aria-busy={busy !== ''}
+        onclick={(e: MouseEvent) => {
+          // It lies where the writing hand rests
+          if ((e as PointerEvent).pointerType === 'touch' && penNear) return;
+          closeMenus();
+          convert();
+        }}
+      >
+        {busy === 'download' ? 'ダウンロード中' : busy === 'read' ? '変換中' : '文字にする'}
+      </button>
+    {/if}
     {#if menu}
       <PenMenu
         at={placeOf(menu)}
@@ -1544,6 +1833,23 @@
     .zoom :global(.icon-btn) {
       display: none;
     }
+  }
+
+  /* Its right end is at `left`, so that it stays on the screen whatever its label */
+  .convert {
+    position: absolute;
+    translate: -100% 0;
+    height: 34px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--paper-mark);
+    border-radius: var(--radius-pill);
+    background: var(--paper-panel);
+    color: var(--paper-mark);
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
+    cursor: pointer;
   }
 
   .taken {

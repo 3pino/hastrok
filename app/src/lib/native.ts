@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { Line } from './ink';
 
 export const isAndroid = /Android/i.test(navigator.userAgent);
 
@@ -138,6 +139,22 @@ export function onKeyboard(changed: (shown: number) => void): () => void {
   window.addEventListener('hastrok-keyboard', listener);
   return () => window.removeEventListener('hastrok-keyboard', listener);
 }
+
+let prepared: Promise<void> | null = null;
+
+/** Reads handwriting, on the device. */
+export const recognizer = {
+  /** Whether its model is on the device. */
+  ready: () => invoke<boolean>('ink_ready'),
+  /** Download the model when it is not; once, however often this is asked. */
+  prepare: () =>
+    (prepared ??= invoke<void>('ink_prepare').catch((e) => {
+      prepared = null;
+      throw e;
+    })),
+  /** A string for each line; `before` is the text they go after. */
+  read: (lines: Line[], before: string) => invoke<string[]>('ink_read', { lines, before }),
+};
 
 export const prefs = {
   get: () => invoke<Record<string, unknown>>('prefs_get'),

@@ -14,33 +14,46 @@
     onpress: (e: PointerEvent) => void;
   } = $props();
 
-  /** CSS px between the letters and the frame around them. */
-  const AROUND = 8;
-
   let field: HTMLTextAreaElement;
   let frame: HTMLDivElement;
 
   export function show(text: string): void {
-    field.hidden = frame.hidden = false;
+    field.hidden = false;
+    field.value = text;
+  }
+
+  /** Change what an open box holds, leaving the focus as it is. */
+  export function fill(text: string): void {
     field.value = text;
   }
 
   export function hide(): void {
     field.blur();
-    field.hidden = frame.hidden = true;
+    field.hidden = true;
+  }
+
+  /** The dashed line around the place being written, CSS px on the paper. */
+  export function around(area: { left: number; top: number; width: number; height: number } | null): void {
+    frame.hidden = area === null;
+    if (!area) return;
+    Object.assign(frame.style, {
+      left: `${area.left}px`,
+      top: `${area.top}px`,
+      width: `${area.width}px`,
+      height: `${area.height}px`,
+    });
   }
 
   export const value = () => field.value;
   /** The bottom of the box, CSS px in the window. */
   export const bottom = () => field.getBoundingClientRect().bottom;
 
-  export function place(item: TextBox, view: View, color: string): void {
-    const left = item.x * view.scale + view.x;
-    const top = item.y * view.scale + view.y;
+  export function place(item: TextBox, view: View, color: string, hint: string): void {
+    field.placeholder = hint;
     // Sized as at 100 % and scaled, so that the lines break at every zoom where they break in the picture
     Object.assign(field.style, {
-      left: `${left}px`,
-      top: `${top}px`,
+      left: `${item.x * view.scale + view.x}px`,
+      top: `${item.y * view.scale + view.y}px`,
       width: `${item.width}px`,
       fontSize: `${item.size}px`,
       transform: `scale(${view.scale})`,
@@ -48,14 +61,7 @@
       caretColor: color,
       height: '0',
     });
-    const height = Math.max(field.scrollHeight, item.size * LINE_HEIGHT);
-    field.style.height = `${height}px`;
-    Object.assign(frame.style, {
-      left: `${left - AROUND}px`,
-      top: `${top - AROUND}px`,
-      width: `${item.width * view.scale + AROUND * 2}px`,
-      height: `${height * view.scale + AROUND * 2}px`,
-    });
+    field.style.height = `${Math.max(field.scrollHeight, item.size * LINE_HEIGHT)}px`;
   }
 
   /** Focus for typing; `soft` brings up the on-screen keyboard, which a focused field only does when focused anew. */
@@ -76,7 +82,6 @@
   rows="1"
   spellcheck="false"
   aria-label="文字"
-  placeholder="タップして入力"
   style:font-family={FONT}
   style:line-height={LINE_HEIGHT}
   oninput={(e) => oninput(field.value, e instanceof InputEvent && e.isComposing)}

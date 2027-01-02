@@ -292,6 +292,40 @@ fn launch_take(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command(async)]
+fn ink_ready(app: AppHandle) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    return android::ink_ready(&app);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("unsupported".into())
+    }
+}
+
+#[tauri::command(async)]
+fn ink_prepare(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::ink_prepare(&app);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("unsupported".into())
+    }
+}
+
+/// The letters of handwriting, a string for each line of `lines` (`lib/ink.ts`); `before` is the text they go after.
+#[tauri::command(async)]
+fn ink_read(app: AppHandle, lines: Value, before: String) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "android")]
+    return android::ink_read(&app, lines.to_string(), before);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, lines, before);
+        Err("unsupported".into())
+    }
+}
+
+#[tauri::command(async)]
 fn bars_set(app: AppHandle, dark: Option<bool>) -> Result<(), String> {
     #[cfg(target_os = "android")]
     return android::set_bars(&app, dark);
@@ -503,6 +537,9 @@ pub fn run() {
             launch_take,
             watch,
             bars_set,
+            ink_ready,
+            ink_prepare,
+            ink_read,
             prefs_get,
             prefs_set,
         ]);
